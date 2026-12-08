@@ -76,13 +76,27 @@
       "no-account-yet": "还没有账户？",
       "login-required": "请登录以继续。",
       "newsletter": "邮件告诉我最新动态",
+      "forgot-password": "忘记密码？",
+      "reset-title": "新密码",
+      "reset-intro": "请输入你账户的电子邮件地址。我们会发送一个链接，用于设置新密码。",
+      "reset-send": "发送链接",
+      "reset-sent": "如果存在使用 {{email}} 的账户，设置新密码的链接已在发送途中。链接有效期为 2 小时。请同时检查垃圾邮件文件夹。",
+      "reset-confirm-intro": "为你的账户选择一个新密码。",
+      "new-password": "新密码",
+      "reset-set": "设置密码",
+      "reset-done": "新密码已设置，你已登录。",
+      "reset-new-link": "给我发送新链接",
       "error": {
         "internal": "发生内部错误。请重试或通过帮助菜单联系我们的支持团队。",
         "fill-all-fields": "请填写所有字段。",
         "email-valid": "请输入有效的电子邮件地址。",
         "password-mismatch": "两次输入的密码不匹配。",
-        "wrong-credentials": "凭据错误。如需帮助，请通过帮助菜单联系我们的支持团队。",
-        "email-exists": "该电子邮件地址已存在。如需帮助，请通过帮助菜单联系我们的支持团队。"
+        "wrong-credentials": "电子邮件地址或密码错误。如果忘记了密码，请用上方的链接设置新密码。",
+        "email-exists": "此电子邮件地址已有账户。请登录；如果忘记了密码，请设置新密码。",
+        "reset-invalid": "此链接已失效：它已被使用过，或已超过 2 小时。",
+        "reset-limit-reached": "过去一小时内我们已向你发送了 3 个链接。请检查收件箱和垃圾邮件文件夹，或稍后再试。",
+        "mail-unavailable": "此处无法通过邮件设置新密码。如有需要，请通过“帮助”菜单联系我们的支持团队。",
+        "mail-failed": "邮件无法发送。请稍后再试，或通过“帮助”菜单联系我们的支持团队。"
       }
     },
     "project": {
@@ -865,6 +879,7 @@
       "open": "展开：{{panels}}"
     },
     "ai": {
+      "recovered": "页面关闭后，AI 完成了你的上一个请求。这是它设计的灯光效果。",
       "title": "用 AI 设计",
       "unavailable": "此服务器上无法使用 AI 灯光效果。",
       "no-fixtures": "请先在灯具库中添加灯具：AI 会为它们设计效果。",
@@ -1033,7 +1048,10 @@
       "source-link": "链接",
       "source-search": "让 AI 搜索",
       "source-manual-hint": "灯具的 PDF 说明书，包含其 DMX 表。",
-      "source-link-hint": "灯具说明书的网址。",
+      "source-link-hint": "指向说明书（PDF）或带有 DMX 通道表的制造商页面的链接。",
+      "model-hint": "型号名称，以灯具或包装上的为准，例如“Show Bar Pro 16x10W”。",
+      "model-is-link": "这是一个链接。请在此输入型号名称，并在“说明书 → 链接”中填写链接。",
+      "link-not-manual": "这看起来像是商店、视频或广告页面，通常没有 DMX 通道表。最好提供说明书（PDF）或制造商页面的链接，或让 AI 搜索。",
       "source-search-hint": "AI 会在网上搜索灯具的说明书。",
       "mode": "DMX 模式（可选）",
       "mode-placeholder": "例如：14 通道",

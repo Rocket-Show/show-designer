@@ -76,13 +76,27 @@
       "no-account-yet": "Non hai ancora un account?",
       "login-required": "Per favore accedi per continuare.",
       "newsletter": "Inviami le novità via email",
+      "forgot-password": "Password dimenticata?",
+      "reset-title": "Nuova password",
+      "reset-intro": "Inserisci l'indirizzo email del tuo account. Ti invieremo un link per impostare una nuova password.",
+      "reset-send": "Invia link",
+      "reset-sent": "Se esiste un account con {{email}}, un link per impostare una nuova password è in arrivo. È valido 2 ore. Controlla anche la cartella spam.",
+      "reset-confirm-intro": "Scegli una nuova password per il tuo account.",
+      "new-password": "Nuova password",
+      "reset-set": "Imposta password",
+      "reset-done": "La tua nuova password è impostata e hai effettuato l'accesso.",
+      "reset-new-link": "Inviami un nuovo link",
       "error": {
         "internal": "Si è verificato un errore interno. Per favore riprova o contatta il nostro supporto nel menu Aiuto.",
         "fill-all-fields": "Per favore compila tutti i campi.",
         "email-valid": "Per favore inserisci un indirizzo email valido.",
         "password-mismatch": "Le password non corrispondono.",
-        "wrong-credentials": "Le credenziali non sono corrette. Per favore contatta il nostro supporto nel menu Aiuto se necessario.",
-        "email-exists": "Questo indirizzo email esiste già. Per favore contatta il nostro supporto nel menu Aiuto se necessario."
+        "wrong-credentials": "L'indirizzo email o la password non sono corretti. Se hai dimenticato la password, impostane una nuova con il link qui sopra.",
+        "email-exists": "Esiste già un account con questo indirizzo email. Accedi, oppure imposta una nuova password se l'hai dimenticata.",
+        "reset-invalid": "Questo link non funziona più: è già stato usato o ha più di 2 ore.",
+        "reset-limit-reached": "Ti abbiamo già inviato 3 link nell'ultima ora. Controlla la tua casella di posta e la cartella spam, oppure riprova più tardi.",
+        "mail-unavailable": "Qui non è possibile impostare una nuova password via email. Per favore contatta il nostro supporto nel menu Aiuto.",
+        "mail-failed": "Non è stato possibile inviare l'email. Riprova più tardi, oppure contatta il nostro supporto nel menu Aiuto."
       }
     },
     "project": {
@@ -865,6 +879,7 @@
       "open": "Apri: {{panels}}"
     },
     "ai": {
+      "recovered": "L'IA ha completato la tua ultima richiesta dopo la chiusura della pagina. Ecco i suoi look.",
       "title": "Progetta con l'IA",
       "unavailable": "I look con IA non sono disponibili su questo server.",
       "no-fixtures": "Aggiungi prima dei dispositivi al pool: l'IA progetta i look per loro.",
@@ -1033,7 +1048,10 @@
       "source-link": "Link",
       "source-search": "Lascia cercare all'IA",
       "source-manual-hint": "Il manuale del fixture in PDF, con la sua tabella DMX.",
-      "source-link-hint": "L'indirizzo del manuale del fixture sul web.",
+      "source-link-hint": "Un link al manuale (PDF) o alla pagina del produttore con la tabella DMX.",
+      "model-hint": "Il nome del modello, come sul fixture o sulla sua confezione, ad es. «Show Bar Pro 16x10W».",
+      "model-is-link": "Questo è un link. Inserisci qui il nome del modello, e il link sotto Manuale → Link.",
+      "link-not-manual": "Sembra un negozio, un video o una pubblicità, dove la tabella DMX compare raramente. Funziona meglio un link al manuale (PDF) o alla pagina del produttore, oppure lascia cercare all'IA.",
       "source-search-hint": "L'IA cerca il manuale del fixture sul web.",
       "mode": "Modo DMX (facoltativo)",
       "mode-placeholder": "ad es. 14 canali",

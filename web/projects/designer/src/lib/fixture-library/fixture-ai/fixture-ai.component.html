@@ -55,6 +55,11 @@
     <div class="form-group col-sm-6">
       <label for="fixtureAiModel">{{ 'designer.fixture-ai.model' | translate }}</label>
       <input id="fixtureAiModel" type="text" class="form-control" maxlength="200" [(ngModel)]="model" />
+      @if (modelIsLink) {
+      <small class="form-text text-danger fixture-ai-model-is-link">{{ 'designer.fixture-ai.model-is-link' | translate }}</small>
+      } @else {
+      <small class="form-text text-muted fixture-ai-model-hint">{{ 'designer.fixture-ai.model-hint' | translate }}</small>
+      }
     </div>
   </div>
 
@@ -91,7 +96,9 @@
       [attr.aria-label]="'designer.fixture-ai.source-link' | translate"
       [(ngModel)]="link"
     />
-    }
+    @if (linkNotManual) {
+    <small class="form-text text-warning fixture-ai-link-not-manual">{{ 'designer.fixture-ai.link-not-manual' | translate }}</small>
+    } }
     <small class="form-text text-muted">{{ 'designer.fixture-ai.source-' + source + '-hint' | translate }}</small>
   </div>
   }

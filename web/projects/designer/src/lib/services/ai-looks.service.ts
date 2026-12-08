@@ -1,7 +1,10 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
+import { TranslateService } from '@ngx-translate/core';
+import { ToastrService } from 'ngx-toastr';
 import { Observable, Subject } from 'rxjs';
-import { AiLooks, AiLooksRequest, AiLooksResponse, AiLooksStatus, AiRig, AiSettings } from '../models/ai-looks';
+import { finalize, tap } from 'rxjs/operators';
+import { AiLooks, AiLooksAnswer, AiLooksRequest, AiLooksResponse, AiLooksStatus, AiRig, AiSettings } from '../models/ai-looks';
 import { AiCompiled, aiRotationPercentage, compileAiLooks, genericStrobePercentage } from '../models/ai-looks-compiler';
 import { AiWheelGobo, buildAiRig, getWheelGobos } from '../models/ai-rig';
 import { CachedFixtureChannel } from '../models/cached-fixture-channel';
@@ -23,12 +26,34 @@ import { UserEnsureLoginService } from './user-ensure-login.service';
 import { UserService } from './user.service';
 import { UuidService } from './uuid.service';
 
+// A request for looks on its way, kept in the browser: a designer closed or reloaded before the answer arrived asks the
+// API for it again the next time it opens the project (see AiLooksService.recover). The rig tells the project apart.
+interface AiLooksPending {
+  id: string;
+  started: number;
+  rig: string;
+  settings: AiSettings;
+  prompt: string;
+}
+
 // The AI looks (see ai-looks): asks the API of the online designer for them, for a logged in user, and adds what it
 // answers to the project as presets and scenes.
 @Injectable({
   providedIn: 'root',
 })
 export class AiLooksService {
+  // where the request on its way is kept in the browser
+  static readonly pendingKey = 'aiLooksPending';
+  // how long the API keeps an answer (a day), a little less, and how long the AI may take, a little more
+  static readonly pendingHours = 23;
+  static readonly workingMinutes = 15;
+  // how often the designer asks whether the AI is done
+  static readonly askAgainSeconds = 5;
+
+  // the requests this designer still waits for itself, and whether it asks for an earlier one's answer
+  private waiting = new Set<string>();
+  private recovering = false;
+
   // what the user picked and got the last time the panel was open, to start from the next time
   last: { settings: AiSettings; prompt: string; looks: AiLooks };
 
@@ -48,8 +73,13 @@ export class AiLooksService {
     private timelineService: TimelineService,
     private undoService: UndoService,
     private uuidService: UuidService,
-    private userEnsureLoginService: UserEnsureLoginService
-  ) {}
+    private userEnsureLoginService: UserEnsureLoginService,
+    private translateService: TranslateService,
+    private toastrService: ToastrService
+  ) {
+    // a project opened: the answer of a request the designer was closed or reloaded during may be there for it
+    this.projectService.projectChanged.subscribe(() => this.recover());
+  }
 
   // Opens the panel, for a logged in user: like saving a project, the AI looks need one. A user who isn't is asked to
   // log in (or to register) first.
@@ -62,10 +92,138 @@ export class AiLooksService {
     return this.http.get<AiLooksStatus>('ai-looks', { headers: this.userService.getHeaders() });
   }
 
+  // The looks of the AI. The request gets an id, under which the API keeps the answer for a day: if the designer is closed
+  // or reloaded before it arrives, it asks for the answer again the next time (see recover).
   design(request: AiLooksRequest): Observable<AiLooksResponse> {
-    return this.http.post<AiLooksResponse>('ai-looks', JSON.stringify(request), {
-      headers: (this.userService.getHeaders() || new HttpHeaders()).set('Content-Type', 'application/json'),
+    const id = this.uuidService.getUuid();
+    this.waiting.add(id);
+    this.setPending({ id, started: Date.now(), rig: this.rigKey(request.rig.groups), settings: request.settings, prompt: request.prompt });
+
+    return this.http
+      .post<AiLooksResponse>('ai-looks', JSON.stringify(request), {
+        headers: (this.userService.getHeaders() || new HttpHeaders()).set('Content-Type', 'application/json'),
+        params: { request: id },
+      })
+      .pipe(
+        tap({
+          next: () => this.forgetPending(id),
+          error: (error) => {
+            this.waiting.delete(id);
+            // the connection broke (status 0) while the API may still be at work: its answer is asked for again
+            if (error?.status === 0) {
+              setTimeout(() => this.recover(), AiLooksService.askAgainSeconds * 1000);
+            } else {
+              this.forgetPending(id);
+            }
+          },
+        }),
+        finalize(() => this.waiting.delete(id))
+      );
+  }
+
+  // The answer of a request the designer stopped waiting for (closed, reloaded, the connection broken), once the
+  // project it was for is open again: asked for until the AI is done, then shown in the panel of the AI looks.
+  recover() {
+    const pending = this.getPending();
+    if (!pending || this.recovering || this.waiting.has(pending.id)) {
+      return;
+    }
+    if (Date.now() - pending.started > AiLooksService.pendingHours * 3600 * 1000) {
+      this.forgetPending(pending.id);
+      return;
+    }
+    // the answer is the user's (asked for after a login, the next time a project opens), and fits the rig it was for
+    if (
+      !this.userService.isLoggedIn() ||
+      !this.projectService.project ||
+      this.rigKey(this.getRig().groups.map((group) => group.group)) !== pending.rig
+    ) {
+      return;
+    }
+
+    this.recovering = true;
+    this.askAgain(pending);
+  }
+
+  private askAgain(pending: AiLooksPending) {
+    this.http.get<AiLooksAnswer>('ai-looks', { headers: this.userService.getHeaders(), params: { request: pending.id } }).subscribe({
+      next: (answer) => {
+        // a newer request took its place meanwhile
+        if (this.getPending()?.id !== pending.id) {
+          this.recovering = false;
+          return;
+        }
+        if (answer.state === 'pending' && Date.now() - pending.started < AiLooksService.workingMinutes * 60 * 1000) {
+          setTimeout(() => this.askAgain(pending), AiLooksService.askAgainSeconds * 1000);
+          return;
+        }
+
+        this.recovering = false;
+        this.forgetPending(pending.id);
+        if (answer.state === 'answered' && answer.looks) {
+          this.showRecovered(pending, answer.looks);
+        }
+      },
+      error: (error) => {
+        this.recovering = false;
+        // refused (the session ran out, another user): not to be had; else asked for the next time a project opens
+        if (error?.status >= 400 && error?.status < 500) {
+          this.forgetPending(pending.id);
+        }
+      },
     });
+  }
+
+  // the looks in the panel, as if the AI had just answered them: opened anew where it is open
+  private showRecovered(pending: AiLooksPending, looks: AiLooks) {
+    this.last = { settings: pending.settings, prompt: pending.prompt, looks };
+
+    if (this.panelOpen) {
+      this.closePanel();
+      setTimeout(() => this.openPanel());
+    } else {
+      this.openPanel();
+    }
+
+    this.translateService.get('designer.ai.recovered').subscribe((message) => this.toastrService.info(message));
+  }
+
+  private getPending(): AiLooksPending {
+    try {
+      const pending = JSON.parse(localStorage.getItem(AiLooksService.pendingKey));
+      return pending && typeof pending.id === 'string' ? pending : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private setPending(pending: AiLooksPending) {
+    try {
+      localStorage.setItem(AiLooksService.pendingKey, JSON.stringify(pending));
+    } catch {
+      // without a storage, an answer which arrives too late is lost
+    }
+  }
+
+  // forgets the request, unless a newer one took its place
+  private forgetPending(id: string) {
+    try {
+      if (this.getPending()?.id === id) {
+        localStorage.removeItem(AiLooksService.pendingKey);
+      }
+    } catch {
+      // nothing kept
+    }
+  }
+
+  // the groups of a rig, as a short text which tells rigs apart
+  private rigKey(groups: any[]): string {
+    const text = JSON.stringify(groups);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    }
+    return text.length + '-' + hash.toString(16);
   }
 
   // whether the user has seen the tip about the AI looks, shown once (see DesignerComponent)

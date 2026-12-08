@@ -63,6 +63,7 @@ import { TimelineGridComponent } from './timeline/timeline-grid/timeline-grid.co
 import { MarkerSettingsComponent } from './timeline/marker-settings/marker-settings.component';
 import { TimelineComponent } from './timeline/timeline.component';
 import { UserLoginComponent } from './user/user-login/user-login.component';
+import { UserPasswordResetComponent } from './user/user-password-reset/user-password-reset.component';
 import { UserRegisterComponent } from './user/user-register/user-register.component';
 import { WaitDialogComponent } from './wait-dialog/wait-dialog.component';
 import { WarningDialogComponent } from './warning-dialog/warning-dialog.component';
@@ -117,6 +118,7 @@ import { keepSliderValues } from './slider-value';
     FixtureChannelComponent,
     FixtureCapabilityColorWheelComponent,
     UserLoginComponent,
+    UserPasswordResetComponent,
     UserRegisterComponent,
     ProjectBrowserComponent,
     WaitDialogComponent,

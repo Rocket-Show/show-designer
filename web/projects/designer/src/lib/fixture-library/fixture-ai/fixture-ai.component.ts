@@ -55,6 +55,10 @@ export class FixtureAiComponent implements OnInit, OnDestroy {
   // the value of the list of the manufacturers which stands for a new one (no key of the library holds a "~")
   static readonly newManufacturer = '~new';
 
+  // the shops, the videos and the ads the users linked instead of a manual
+  static readonly notManualHosts =
+    /(^|\.)(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|amazon\.[a-z.]+|amzn\.[a-z]+|ebay\.[a-z.]+|aliexpress\.[a-z.]+|alibaba\.com|temu\.com|wish\.com|googleadservices\.com|doubleclick\.net)$/;
+
   // set by the fixture pool: the version to improve, and whether the fixtures using it are changed to the result
   parent: FixtureVersion;
   exchange = false;
@@ -159,7 +163,32 @@ export class FixtureAiComponent implements OnInit, OnDestroy {
     const manufacturer = this.newManufacturer ? !!this.manufacturerName.trim() : !!this.manufacturerShortName;
     const source = this.source === 'manual' ? !!this.manual : this.source === 'link' ? /^https?:\/\/\S+$/i.test(this.link.trim()) : true;
 
-    return manufacturer && !!this.model.trim() && source;
+    return manufacturer && !!this.model.trim() && !this.modelIsLink && source;
+  }
+
+  // a link typed where the name of the model belongs (the AI looked for a fixture of that name)
+  get modelIsLink(): boolean {
+    return /(https?:\/\/|www\.)\S/i.test(this.model);
+  }
+
+  // A link to a shop, a video or an ad, which rarely shows the DMX chart: the AI read none from such links. A hint
+  // only, as a shop may have the manual all the same.
+  get linkNotManual(): boolean {
+    if (this.source !== 'link') {
+      return false;
+    }
+
+    let url: URL;
+    try {
+      url = new URL(this.link.trim());
+    } catch {
+      return false;
+    }
+
+    const host = url.hostname.toLowerCase();
+    const ad = /(^|\.)google\.[a-z.]+$/.test(host) && url.pathname.startsWith('/aclk');
+
+    return ad || FixtureAiComponent.notManualHosts.test(host);
   }
 
   get canGenerate(): boolean {

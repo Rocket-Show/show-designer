@@ -76,13 +76,27 @@
       "no-account-yet": "Ainda não tem uma conta?",
       "login-required": "Por favor inicie sessão para continuar.",
       "newsletter": "Envie-me as novidades por email",
+      "forgot-password": "Esqueceu-se da palavra-passe?",
+      "reset-title": "Nova palavra-passe",
+      "reset-intro": "Introduza o endereço de email da sua conta. Enviaremos um link para definir uma nova palavra-passe.",
+      "reset-send": "Enviar link",
+      "reset-sent": "Se existir uma conta com {{email}}, um link para definir uma nova palavra-passe está a caminho. É válido durante 2 horas. Verifique também a pasta de spam.",
+      "reset-confirm-intro": "Escolha uma nova palavra-passe para a sua conta.",
+      "new-password": "Nova palavra-passe",
+      "reset-set": "Definir palavra-passe",
+      "reset-done": "A sua nova palavra-passe está definida e tem sessão iniciada.",
+      "reset-new-link": "Enviar-me um novo link",
       "error": {
         "internal": "Ocorreu um erro interno. Por favor tente novamente ou contacte o nosso suporte através do menu Ajuda.",
         "fill-all-fields": "Por favor preencha todos os campos.",
         "email-valid": "Por favor introduza um endereço de email válido.",
         "password-mismatch": "As palavras-passe não coincidem.",
-        "wrong-credentials": "As credenciais estão incorretas. Por favor contacte o nosso suporte através do menu Ajuda, se necessário.",
-        "email-exists": "Este endereço de email já existe. Por favor contacte o nosso suporte através do menu Ajuda, se necessário."
+        "wrong-credentials": "O endereço de email ou a palavra-passe estão incorretos. Se se esqueceu da palavra-passe, defina uma nova com o link acima.",
+        "email-exists": "Já existe uma conta com este endereço de email. Inicie sessão, ou defina uma nova palavra-passe se se esqueceu dela.",
+        "reset-invalid": "Este link já não funciona: já foi usado ou tem mais de 2 horas.",
+        "reset-limit-reached": "Já lhe enviámos 3 links na última hora. Verifique a sua caixa de correio e a pasta de spam, ou tente novamente mais tarde.",
+        "mail-unavailable": "Aqui não é possível definir uma nova palavra-passe por email. Por favor contacte o nosso suporte através do menu Ajuda.",
+        "mail-failed": "Não foi possível enviar o email. Tente novamente mais tarde, ou contacte o nosso suporte através do menu Ajuda."
       }
     },
     "project": {
@@ -865,6 +879,7 @@
       "open": "Abrir: {{panels}}"
     },
     "ai": {
+      "recovered": "A IA terminou o seu último pedido depois de a página ter sido fechada. Aqui estão os seus looks.",
       "title": "Criar com IA",
       "unavailable": "Os looks com IA não estão disponíveis neste servidor.",
       "no-fixtures": "Adicione primeiro aparelhos ao pool: a IA cria os looks para eles.",
@@ -1033,7 +1048,10 @@
       "source-link": "Link",
       "source-search": "Deixar a IA procurar",
       "source-manual-hint": "O manual do fixture em PDF, com a sua tabela DMX.",
-      "source-link-hint": "O endereço do manual do fixture na web.",
+      "source-link-hint": "Um link para o manual (PDF) ou para a página do fabricante com a tabela DMX.",
+      "model-hint": "O nome do modelo, tal como está no fixture ou na caixa, p. ex. «Show Bar Pro 16x10W».",
+      "model-is-link": "Isto é um link. Escreva aqui o nome do modelo, e coloque o link em Manual → Link.",
+      "link-not-manual": "Parece uma loja, um vídeo ou um anúncio, que raramente mostram a tabela DMX. Funciona melhor um link para o manual (PDF) ou para a página do fabricante, ou deixe a IA procurar.",
       "source-search-hint": "A IA procura o manual do fixture na web.",
       "mode": "Modo DMX (opcional)",
       "mode-placeholder": "p. ex. 14 canais",

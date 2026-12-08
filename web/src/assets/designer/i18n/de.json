@@ -76,13 +76,27 @@
       "no-account-yet": "Du hast noch kein Konto?",
       "login-required": "Bitte logge dich ein, um fortzufahren.",
       "newsletter": "Schick mir Neuigkeiten per E-Mail",
+      "forgot-password": "Passwort vergessen?",
+      "reset-title": "Neues Passwort",
+      "reset-intro": "Gib die E-Mail-Adresse deines Kontos ein. Wir schicken dir einen Link, mit dem du ein neues Passwort setzen kannst.",
+      "reset-send": "Link senden",
+      "reset-sent": "Falls es ein Konto mit {{email}} gibt, ist ein Link für ein neues Passwort unterwegs. Er ist 2 Stunden gültig. Schau bitte auch im Spam-Ordner nach.",
+      "reset-confirm-intro": "Wähle ein neues Passwort für dein Konto.",
+      "new-password": "Neues Passwort",
+      "reset-set": "Passwort setzen",
+      "reset-done": "Dein neues Passwort ist gesetzt, und du bist angemeldet.",
+      "reset-new-link": "Neuen Link senden",
       "error": {
         "internal": "Ein interner Fehler ist aufgetreten. Bitte versuche es später erneut oder wende dich unter Menü Hilfe an den Support.",
         "fill-all-fields": "Bitte fülle alle Felder aus.",
         "email-valid": "Bitte fülle eine gültige E-Mail Adresse aus.",
         "password-mismatch": "Die beiden Passwörter stimmen nicht überein.",
-        "wrong-credentials": "Die Benutzerdaten sind nicht korrekt. Bitte wende dich bei Problemen unter Menü Hilfe an den Support.",
-        "email-exists": "Diese E-Mail Adresse wird bereits benutzt. Bitte wende dich bei Problemen unter Menü Hilfe an den Support."
+        "wrong-credentials": "Die E-Mail-Adresse oder das Passwort ist falsch. Falls du dein Passwort vergessen hast, setze mit dem Link oben ein neues.",
+        "email-exists": "Mit dieser E-Mail-Adresse gibt es schon ein Konto. Melde dich an, oder setze ein neues Passwort, falls du es vergessen hast.",
+        "reset-invalid": "Dieser Link funktioniert nicht mehr: Er wurde schon verwendet oder ist älter als 2 Stunden.",
+        "reset-limit-reached": "Wir haben dir in der letzten Stunde schon 3 Links geschickt. Schau bitte in deinem Postfach und im Spam-Ordner nach, oder versuche es später nochmals.",
+        "mail-unavailable": "Ein neues Passwort per Mail ist hier nicht möglich. Bitte wende dich unter Menü Hilfe an den Support.",
+        "mail-failed": "Die Mail konnte nicht gesendet werden. Bitte versuche es später nochmals, oder wende dich unter Menü Hilfe an den Support."
       }
     },
     "project": {
@@ -866,6 +880,7 @@
       "open": "Ausklappen: {{panels}}"
     },
     "ai": {
+      "recovered": "Die KI hat deine letzte Anfrage fertig gestellt, nachdem die Seite geschlossen wurde. Hier sind ihre Looks.",
       "title": "Mit KI gestalten",
       "unavailable": "Die KI-Looks sind auf diesem Server nicht verfügbar.",
       "no-fixtures": "Füge zuerst Geräte zum Gerätepool hinzu: die KI gestaltet die Looks für sie.",
@@ -1034,7 +1049,10 @@
       "source-link": "Link",
       "source-search": "Die KI suchen lassen",
       "source-manual-hint": "Das Handbuch des Fixtures als PDF, mit seiner DMX-Tabelle.",
-      "source-link-hint": "Die Adresse des Handbuchs des Fixtures im Web.",
+      "source-link-hint": "Ein Link zum Handbuch (PDF) oder zur Seite des Herstellers mit der DMX-Tabelle.",
+      "model-hint": "Der Name des Modells, wie er auf dem Fixture oder der Verpackung steht, z. B. «Show Bar Pro 16x10W».",
+      "model-is-link": "Das ist ein Link. Bitte gib hier den Namen des Modells ein, und den Link unter Handbuch → Link.",
+      "link-not-manual": "Das sieht nach einem Shop, einem Video oder einer Werbung aus, wo die DMX-Tabelle selten steht. Am besten klappt ein Link zum Handbuch (PDF) oder zur Seite des Herstellers, oder lass die KI suchen.",
       "source-search-hint": "Die KI sucht das Handbuch des Fixtures im Web.",
       "mode": "DMX-Modus (optional)",
       "mode-placeholder": "z.B. 14-Kanal",

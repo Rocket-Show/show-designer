@@ -504,7 +504,7 @@ describe('ProjectLoadService opening projects', () => {
 
     expect(projectService.project).toBe(saved);
     expect(presetService.selectedPreset.uuid).toBe('preset-1');
-    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: 7, token: 'token' } }));
+    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: 7, token: 'token', reset: null } }));
   });
 
   it('looks the versions of its profiles up in the library, when it is opened from the server or imported', () => {
@@ -540,7 +540,7 @@ describe('ProjectLoadService opening projects', () => {
     // the server gives it a token of its own once it is saved
     expect(projectService.project.shareToken).toBeUndefined();
     // a reload opens a new project from the template again, not the template itself
-    expect(navigate.calls.mostRecent().args[1].queryParams).toEqual({ id: '', token: '' });
+    expect(navigate.calls.mostRecent().args[1].queryParams).toEqual({ id: '', token: '', reset: null });
   });
 
   it('starts a new show from a template of an older version, with the dimmers of the fixtures lighting in colors at full', () => {
@@ -573,7 +573,7 @@ describe('ProjectLoadService opening projects', () => {
     expect(project.scenes[0].presetUuids).toEqual([project.presets[0].uuid]);
     expect(presetService.selectedPreset).toBe(project.presets[0]);
     expect(TestBed.inject(SceneService).selectedScenes).toEqual([project.scenes[0]]);
-    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: '', token: '' } }));
+    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: '', token: '', reset: null } }));
   });
 
   it('imports a project as a new one', () => {

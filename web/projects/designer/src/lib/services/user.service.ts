@@ -1,7 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { Observable, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import { Project } from '../models/project';
 import { ConfigService } from './config.service';
 
@@ -60,23 +60,45 @@ export class UserService {
 
   // login a user in the api
   login(email: string, password: string): Observable<any> {
-    return this.http.post('login', ...this.credentials({ email, password })).pipe(
-      map((result: any) => {
-        this.token = result.token;
-        this.username = result.username;
+    return this.http.post('login', ...this.credentials({ email, password })).pipe(map((result: any) => this.startSession(result)));
+  }
 
-        // the token expires one month from now
-        this.tokenExpiration = new Date();
-        this.tokenExpiration.setDate(this.tokenExpiration.getDate() + 30);
-
-        // store to the local storage
-        localStorage.setItem('token', this.token);
-        localStorage.setItem('tokenExpiration', this.tokenExpiration.toISOString());
-        localStorage.setItem('username', this.username);
-
-        this.loadFromLocalStorage();
-      })
+  // whether the API can mail a link to set a new password (it may have no mail server)
+  passwordResetAvailable(): Observable<boolean> {
+    return this.http.get<any>('password-reset').pipe(
+      map((answer) => !!answer?.available),
+      catchError(() => of(false))
     );
+  }
+
+  // Mails the user a link to set a new password, if there is an account with the address. The API answers the same
+  // whether there is one or not.
+  requestPasswordReset(email: string, language: string): Observable<any> {
+    return this.http.post('password-reset', ...this.credentials({ email, language: language || 'en' }));
+  }
+
+  // sets the new password with the token of the link, which logs the user in as well
+  confirmPasswordReset(token: string, password: string): Observable<any> {
+    return this.http
+      .post('password-reset-confirm', ...this.credentials({ token, password }))
+      .pipe(map((result: any) => this.startSession(result)));
+  }
+
+  // the session the API answered a login with
+  private startSession(result: any) {
+    this.token = result.token;
+    this.username = result.username;
+
+    // the token expires one month from now
+    this.tokenExpiration = new Date();
+    this.tokenExpiration.setDate(this.tokenExpiration.getDate() + 30);
+
+    // store to the local storage
+    localStorage.setItem('token', this.token);
+    localStorage.setItem('tokenExpiration', this.tokenExpiration.toISOString());
+    localStorage.setItem('username', this.username);
+
+    this.loadFromLocalStorage();
   }
 
   logout() {

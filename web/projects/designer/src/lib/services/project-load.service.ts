@@ -440,7 +440,8 @@ export class ProjectLoadService {
         // whether the library has better versions of its profiles by now
         this.fixtureLibraryService.checkVersions(project.fixtureProfiles);
 
-        const queryParams: Params = asTemplate ? { id: '', token: '' } : { id, token: project.shareToken };
+        // the link to set a new password the designer may have been opened with is no part of a project's address
+        const queryParams: Params = asTemplate ? { id: '', token: '', reset: null } : { id, token: project.shareToken, reset: null };
         this.router.navigate([], {
           relativeTo: this.activatedRoute,
           queryParams,
@@ -496,6 +497,7 @@ export class ProjectLoadService {
     const queryParams: Params = {
       id: '',
       token: '',
+      reset: null,
     };
     this.router.navigate([], {
       relativeTo: this.activatedRoute,

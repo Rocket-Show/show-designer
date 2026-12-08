@@ -255,6 +255,12 @@ export class DesignerComponent implements OnInit, AfterViewInit {
 
     const urlParams = new URLSearchParams(window.location.search);
     const projectId = urlParams.get('id');
+
+    // the link of the mail to set a new password (the address loses it as soon as a project is loaded)
+    const resetToken = urlParams.get('reset');
+    if (resetToken && this.configService.loginAvailable) {
+      this.userEnsureLoginService.setNewPassword(resetToken);
+    }
     const projectName = urlParams.get('name');
     let shareToken = urlParams.get('token');
 

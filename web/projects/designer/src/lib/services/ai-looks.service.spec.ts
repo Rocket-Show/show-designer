@@ -1,10 +1,10 @@
 import { HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flush, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { BsModalService } from 'ngx-bootstrap/modal';
-import { ToastrModule } from 'ngx-toastr';
+import { ToastrModule, ToastrService } from 'ngx-toastr';
 import { EMPTY, of } from 'rxjs';
 
 import { profiles } from '../../../conformance';
@@ -105,7 +105,10 @@ describe('AiLooksService', () => {
     });
   }
 
-  beforeEach(() => {
+  beforeEach(() => setUp());
+
+  // a designer as it starts: the service, the project with its fixtures (the browser's storage is kept, like on a reload)
+  function setUp() {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
@@ -122,7 +125,7 @@ describe('AiLooksService', () => {
     // the current version: undoing loads the project again, which would migrate an older one
     projectService.project.version = projectService.currentProjectVersion;
     fixtureService.updateCachedFixtures();
-  });
+  }
 
   function groupOf(rig: AiRig, name: string) {
     return rig.groups.find((group) => group.group.name === name);
@@ -722,8 +725,9 @@ describe('AiLooksService', () => {
       status.flush({ available: true });
 
       service.design(request).subscribe();
-      const design = http.expectOne('ai-looks');
+      const design = http.expectOne((r) => r.url === 'ai-looks' && r.method === 'POST');
       expect(design.request.method).toBe('POST');
+      expect(design.request.params.get('request')).toMatch(/^[0-9a-f-]{36}$/);
       expect(design.request.headers.get('Content-Type')).toBe('application/json');
       const body = JSON.parse(design.request.body);
       expect(body.rig.groups[0]).toEqual(groupOf(rig, 'RGB par').group);
@@ -740,7 +744,7 @@ describe('AiLooksService', () => {
       spyOn(TestBed.inject(UserService), 'getHeaders').and.returnValue(null);
 
       service.design(service.getRequest(service.getRig(), defaultAiSettings(), '')).subscribe({ error: () => undefined });
-      const design = http.expectOne('ai-looks');
+      const design = http.expectOne((r) => r.url === 'ai-looks' && r.method === 'POST');
       expect(design.request.headers.has('Authorization')).toBe(false);
       expect(design.request.headers.get('Content-Type')).toBe('application/json');
       design.flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
@@ -778,6 +782,158 @@ describe('AiLooksService', () => {
         'A calm one'
       );
       expect(service.getRequest(service.getRig(), defaultAiSettings(), '', looks, 'Warmer', {}).scene).toBeUndefined();
+    });
+  });
+  describe('the answers of requests the designer stopped waiting for', () => {
+    let http: HttpTestingController;
+    const looks = (): AiLooks => oneLook({ groups: ['rgb-par'], dimmer: 1 });
+
+    let info: jasmine.Spy;
+
+    function loggedIn() {
+      http = TestBed.inject(HttpTestingController);
+      info = spyOn(TestBed.inject(ToastrService), 'info');
+      spyOn(TestBed.inject(UserService), 'isLoggedIn').and.returnValue(true);
+      spyOn(TestBed.inject(UserService), 'getHeaders').and.returnValue(new HttpHeaders({ Authorization: 'token-1' }));
+    }
+
+    function pending(): any {
+      return JSON.parse(localStorage.getItem(AiLooksService.pendingKey));
+    }
+
+    // a request sent and left unanswered: the designer is closed, and opened again with the same project
+    function sentAndClosed(): string {
+      service.design(service.getRequest(service.getRig(), defaultAiSettings(120), 'Synthwave')).subscribe();
+      const id = http.expectOne((r) => r.method === 'POST').request.params.get('request');
+
+      setUp();
+      loggedIn();
+      return id;
+    }
+
+    function answerOf(id: string) {
+      return http.expectOne((r) => r.method === 'GET' && r.url === 'ai-looks' && r.params.get('request') === id);
+    }
+
+    beforeEach(() => {
+      localStorage.removeItem(AiLooksService.pendingKey);
+      loggedIn();
+    });
+
+    afterEach(() => {
+      http.verify();
+      localStorage.removeItem(AiLooksService.pendingKey);
+    });
+
+    it('keep the request on its way in the browser, and forget it once answered', () => {
+      service.design(service.getRequest(service.getRig(), defaultAiSettings(), 'Synthwave')).subscribe();
+      const design = http.expectOne((r) => r.method === 'POST');
+
+      expect(pending().id).toBe(design.request.params.get('request'));
+      expect(pending().prompt).toBe('Synthwave');
+
+      design.flush({ looks: looks(), requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+
+      expect(pending()).toBeNull();
+    });
+
+    it('forget a request the API refused or failed', () => {
+      service.design(service.getRequest(service.getRig(), defaultAiSettings(), '')).subscribe({ error: () => undefined });
+
+      http.expectOne((r) => r.method === 'POST').flush({ error: 'ai-failed' }, { status: 502, statusText: 'Bad Gateway' });
+
+      expect(pending()).toBeNull();
+    });
+
+    it('keep a request whose connection broke, and ask for its answer', fakeAsync(() => {
+      service.design(service.getRequest(service.getRig(), defaultAiSettings(), '')).subscribe({ error: () => undefined });
+      const design = http.expectOne((r) => r.method === 'POST');
+      const id = design.request.params.get('request');
+
+      design.error(new ProgressEvent('error'));
+      expect(pending().id).toBe(id);
+
+      tick(AiLooksService.askAgainSeconds * 1000);
+      answerOf(id).flush({ state: 'answered', looks: looks(), requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+      tick();
+
+      expect(service.last.looks).toEqual(looks());
+      expect(pending()).toBeNull();
+      flush();
+    }));
+
+    it('show the answer in the panel once the project is open again', fakeAsync(() => {
+      const id = sentAndClosed();
+      expect(service.panelOpen).toBe(false);
+
+      projectService.projectChanged.next();
+      answerOf(id).flush({ state: 'answered', looks: looks(), requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+      tick();
+
+      expect(service.last).toEqual({ settings: defaultAiSettings(120), prompt: 'Synthwave', looks: looks() });
+      expect(service.panelOpen).toBe(true);
+      expect(info).toHaveBeenCalledWith('designer.ai.recovered');
+      expect(pending()).toBeNull();
+      flush();
+    }));
+
+    it('ask again while the AI still works on it', fakeAsync(() => {
+      const id = sentAndClosed();
+
+      projectService.projectChanged.next();
+      answerOf(id).flush({ state: 'pending', requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+      expect(pending().id).toBe(id);
+
+      tick(AiLooksService.askAgainSeconds * 1000);
+      answerOf(id).flush({ state: 'answered', looks: looks(), requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+      tick();
+
+      expect(service.panelOpen).toBe(true);
+      flush();
+    }));
+
+    it('forget a request which failed, without opening the panel', () => {
+      const id = sentAndClosed();
+
+      projectService.projectChanged.next();
+      answerOf(id).flush({ state: 'failed', requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+
+      expect(service.panelOpen).toBe(false);
+      expect(service.last).toBeUndefined();
+      expect(pending()).toBeNull();
+    });
+
+    it('leave the answer for another project for later', () => {
+      sentAndClosed();
+      // the project opened has fewer fixtures
+      projectService.project.fixtures.splice(0, 2);
+      projectService.project.presetFixtures.splice(0, 2);
+      fixtureService.updateCachedFixtures();
+
+      projectService.projectChanged.next();
+
+      http.expectNone((r) => r.method === 'GET');
+      expect(pending()).not.toBeNull();
+    });
+
+    it("don't ask for the answer of a request the designer still waits for itself", () => {
+      service.design(service.getRequest(service.getRig(), defaultAiSettings(), '')).subscribe();
+      const design = http.expectOne((r) => r.method === 'POST');
+
+      projectService.projectChanged.next();
+
+      http.expectNone((r) => r.method === 'GET');
+      design.flush({ looks: looks(), requestsLast24Hours: 1, requestsPerUserPerDay: 20 });
+    });
+
+    it('forget a request older than the API keeps its answer', () => {
+      sentAndClosed();
+      localStorage.setItem(AiLooksService.pendingKey, JSON.stringify({ ...pending(), started: Date.now() - 24 * 3600 * 1000 }));
+
+      projectService.projectChanged.next();
+
+      http.expectNone((r) => r.method === 'GET');
+      expect(pending()).toBeNull();
     });
   });
 });

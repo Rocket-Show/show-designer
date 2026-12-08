@@ -44,6 +44,9 @@
             placeholder="{{ 'designer.user.password' | translate }}"
           />
         </div>
+        <a href="#" class="small d-inline-block mt-1 user-forgot-password" (click)="forgotPassword(); (false)">{{
+          'designer.user.forgot-password' | translate
+        }}</a>
       </div>
     </div>
     @if (error) {
