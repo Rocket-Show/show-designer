@@ -60,6 +60,37 @@ test.describe('The fixture library', () => {
     await expect(pool).toBeHidden();
   });
 
+  test('tells what the model and the link of a profile for the AI want', async ({ designer, page }) => {
+    await designer.open();
+    await designer.menu('Settings', 'Fixture pool');
+    await designer.fixturePool.getByRole('button', { name: 'Add missing profile' }).click();
+    await page
+      .locator('.add-profile-popover')
+      .getByRole('button', { name: /Automatically, with AI/ })
+      .click();
+    const dialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Create profile with AI' }) });
+    const next = dialog.locator('.fixture-ai-next');
+    await dialog.getByLabel('Manufacturer').fill('Cameo');
+    await expect(dialog.getByText("The model's name, as on the fixture or its box")).toBeVisible();
+
+    // a link typed as the model: refused, with where it belongs
+    await dialog.getByLabel('Model').fill('WOKIE 400 https://www.google.com/aclk?sa=L&ai=DChsSEwig');
+    await expect(dialog.getByText("This is a link. Please type the model's name here")).toBeVisible();
+    await dialog.getByRole('button', { name: 'Link' }).click();
+    await dialog.getByRole('textbox', { name: 'Link' }).fill('https://www.cameolight.com/wookie-400-rgb.pdf');
+    await expect(next).toBeDisabled();
+
+    await dialog.getByLabel('Model').fill('Wookie 400 RGB');
+    await expect(next).toBeEnabled();
+
+    // a link to a video: a warning, which leaves the choice to the user
+    await dialog.getByRole('textbox', { name: 'Link' }).fill('https://youtube.com/shorts/Ic-CR6zFp1A');
+    await expect(dialog.getByText('This looks like a shop, video or ad page')).toBeVisible();
+    await expect(next).toBeEnabled();
+    await dialog.getByRole('textbox', { name: 'Link' }).fill('https://www.cameolight.com/wookie-400-rgb.pdf');
+    await expect(dialog.getByText('This looks like a shop, video or ad page')).toBeHidden();
+  });
+
   test('creates a profile with the AI from a manual, reviewed before it goes into the project', async ({ designer, api, page }) => {
     const profile = JSON.parse(readFileSync(join(__dirname, '../projects/designer/conformance/profiles/test/moving-head.json'), 'utf8'));
     const channels = Object.keys(profile.availableChannels);

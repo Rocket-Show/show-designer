@@ -107,6 +107,8 @@ export class FakeApi {
   aiRequestsPerUserPerDay = 20;
   aiDelayMillis = 0;
   private readonly aiRequests = new Map<string, number>();
+  // the answers kept under the id the designer gave a request, for a designer which stopped waiting for them
+  private readonly aiAnswers = new Map<string, any>();
 
   // The profiles the AI makes from a manual (see show-designer-api/ai-fixtures.php in the spark repository): what the
   // lookup finds in the library, and the profile, its version and its review the AI answers with
@@ -115,6 +117,12 @@ export class FakeApi {
 
   // the votes on the modes of the versions, by the uuid of the version, the mode and the user (see fixture-vote.php)
   readonly votes = new Map<string, { good: boolean; comment?: string }>();
+
+  // A new password for a user who forgot theirs (see PasswordResetController of show-designer-api): whether the API can
+  // mail the link, and the tokens of the links it mailed, by the address
+  mailAvailable = true;
+  readonly resetTokens = new Map<string, string>();
+  private nextResetToken = 1;
 
   // the endpoints which fail (e.g. 'GET project'), with the status and the error they answer
   private readonly failures = new Map<string, { status: number; error: string }>();
@@ -349,6 +357,29 @@ export class FakeApi {
         this.sessions.set(token, user.email);
         return answer({ token, username: user.username });
       }
+      case 'GET password-reset':
+        return answer({ available: this.mailAvailable });
+      case 'POST password-reset': {
+        if (!form.email) {
+          return error('missing-parameters', 400);
+        }
+        if (this.users.some((user) => user.email === form.email)) {
+          this.resetTokens.set(form.email, 'reset-' + this.nextResetToken++);
+        }
+        return answer({});
+      }
+      case 'POST password-reset-confirm': {
+        const email = [...this.resetTokens.entries()].find(([, token]) => token === form.token)?.[0];
+        const user = this.users.find((candidate) => candidate.email === email);
+        if (!user || !form.password) {
+          return error('reset-invalid', 400);
+        }
+        user.password = form.password;
+        this.resetTokens.delete(email);
+        const token = 'session-' + this.nextSession++;
+        this.sessions.set(token, user.email);
+        return answer({ token, username: user.username });
+      }
       case 'GET ai-looks':
       case 'POST ai-looks': {
         if (!userEmail) {
@@ -356,6 +387,14 @@ export class FakeApi {
         }
         const used = this.aiRequests.get(userEmail) || 0;
         const usage = { requestsLast24Hours: used, requestsPerUserPerDay: this.aiRequestsPerUserPerDay };
+        if (request.method() === 'GET' && params.request) {
+          const kept = this.aiAnswers.get(params.request);
+          return answer({
+            state: kept === undefined ? 'unknown' : kept === 'pending' ? 'pending' : 'answered',
+            looks: kept?.looks,
+            ...usage,
+          });
+        }
         if (request.method() === 'GET') {
           return answer(this.aiAvailable ? { available: true, ...usage } : { available: false });
         }
@@ -369,11 +408,18 @@ export class FakeApi {
           return answer({ error: 'invalid-request', detail: 'rig.groups lists 1 to 32 groups.' }, 400);
         }
         this.aiRequests.set(userEmail, used + 1);
+        if (params.request) {
+          this.aiAnswers.set(params.request, 'pending');
+        }
         if (this.aiDelayMillis > 0) {
           await new Promise((resolve) => setTimeout(resolve, this.aiDelayMillis));
         }
         const looks = this.aiLooks[Math.min(used, this.aiLooks.length - 1)];
-        return answer({ looks, requestsLast24Hours: used + 1, requestsPerUserPerDay: this.aiRequestsPerUserPerDay });
+        if (params.request) {
+          this.aiAnswers.set(params.request, { looks });
+        }
+        // the designer may be gone by now (closed or reloaded): nobody is left to answer
+        return answer({ looks, requestsLast24Hours: used + 1, requestsPerUserPerDay: this.aiRequestsPerUserPerDay }).catch(() => undefined);
       }
       case 'GET fixture-vote':
       case 'POST fixture-vote':

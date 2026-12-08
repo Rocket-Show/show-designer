@@ -67,7 +67,7 @@ test.describe('Saving and opening projects', () => {
     await register.getByLabel('Password (repeat)').fill('another');
     await register.getByRole('button', { name: 'Register now' }).click();
     await expect(register.getByRole('alert')).toHaveText(
-      'This email address already exists. Please reach out to our support under the menu help, if needed.'
+      'There is an account with this email address already. Log in, or set a new password if you forgot it. Forgot your password?'
     );
 
     await register.getByText('You already have an account?').click();
@@ -76,7 +76,7 @@ test.describe('Saving and opening projects', () => {
     await login.getByLabel('Password', { exact: true }).fill('wrong');
     await login.getByRole('button', { name: 'Login' }).click();
     await expect(login.getByRole('alert')).toHaveText(
-      'The credentials are wrong. Please reach out to our support under the menu help, if needed.'
+      'The email address or the password is wrong. If you forgot your password, set a new one with the link above.'
     );
 
     // the enter key logs in as well
@@ -90,6 +90,64 @@ test.describe('Saving and opening projects', () => {
 
     await designer.menu('Jane', 'Log out');
     await expect(navigation.getByText('Sign in')).toBeVisible();
+  });
+
+  test('sets a new password with a link by mail, which signs the user in', async ({ designer, api, page }) => {
+    await designer.open();
+    const navigation = page.getByRole('navigation');
+    await navigation.getByText('Sign in').click();
+    await designer.dialog('Register').getByText('You already have an account?').click();
+
+    const login = designer.dialog('Login');
+    await login.getByLabel('Email', { exact: true }).fill(jane.email);
+    await login.getByText('Forgot your password?').click();
+    await expect(login).toBeHidden();
+
+    // the link goes to the address typed into the login, in the language of the designer
+    const reset = designer.dialog('New password');
+    await expect(reset.getByLabel('Email', { exact: true })).toHaveValue(jane.email);
+    await reset.getByRole('button', { name: 'Send link' }).click();
+    await expect(reset.getByText('a link to set a new password is on its way')).toBeVisible();
+    expect(api.requestsTo('POST password-reset').map((request) => request.form)).toEqual([{ email: jane.email, language: 'en' }]);
+    await reset.getByRole('button', { name: 'OK' }).click();
+    await expect(reset).toBeHidden();
+
+    // the link of the mail opens the designer to set the new password, which signs the user in
+    await designer.open('/?reset=' + api.resetTokens.get(jane.email));
+    const confirm = designer.dialog('New password');
+    await confirm.getByLabel('New password', { exact: true }).fill('n3w & better');
+    await confirm.getByLabel('Password (repeat)').fill('n3w & better');
+    await confirm.getByRole('button', { name: 'Set password' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(navigation.getByRole('link', { name: 'Jane' })).toBeVisible();
+    await expect(page.getByText("Your new password is set, and you're logged in.")).toBeVisible();
+    expect(api.requestsTo('POST password-reset-confirm').map((request) => request.form.password)).toEqual(['n3w & better']);
+    // the token is no part of the address of the project
+    await expect(page).not.toHaveURL(/reset=/);
+
+    // a link used once works no more
+    await designer.menu('Jane', 'Log out');
+    await designer.open('/?reset=reset-1');
+    await confirm.getByLabel('New password', { exact: true }).fill('again');
+    await confirm.getByLabel('Password (repeat)').fill('again');
+    await confirm.getByRole('button', { name: 'Set password' }).click();
+    await expect(confirm.getByRole('alert')).toContainText("This link doesn't work anymore");
+    await confirm.getByText('Send me a new link').click();
+    await expect(confirm.getByLabel('Email', { exact: true })).toBeVisible();
+  });
+
+  test('says so where a new password cannot be mailed', async ({ designer, api, page }) => {
+    api.mailAvailable = false;
+    await designer.open();
+    await page.getByRole('navigation').getByText('Sign in').click();
+    await designer.dialog('Register').getByText('You already have an account?').click();
+    await designer.dialog('Login').getByText('Forgot your password?').click();
+
+    const reset = designer.dialog('New password');
+    await expect(reset.getByRole('alert')).toHaveText(
+      "A new password can't be set by mail here. Please reach out to our support under the menu help."
+    );
+    await expect(reset.getByRole('button', { name: 'Send link' })).toBeDisabled();
   });
 
   test.describe('signed in', () => {
