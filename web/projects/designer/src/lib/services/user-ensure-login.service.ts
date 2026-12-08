@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { BsModalService } from 'ngx-bootstrap/modal';
 import { Observable, of, Subject } from 'rxjs';
+import { UserPasswordResetComponent } from '../user/user-password-reset/user-password-reset.component';
 import { UserRegisterComponent } from '../user/user-register/user-register.component';
 import { ConfigService } from './config.service';
 import { UserService } from './user.service';
@@ -24,6 +25,25 @@ export class UserEnsureLoginService {
     const subject = new Subject<void>();
     this.modalService.show(UserRegisterComponent, { keyboard: true, ignoreBackdropClick: false, initialState: { subject } });
     return subject;
+  }
+
+  // Asks for a link to set a new password, mailed to the address (the one typed into the login, if any). The subject
+  // emits once the user set the new password with it and is logged in.
+  resetPassword(email = '', subject?: Subject<void>) {
+    this.modalService.show(UserPasswordResetComponent, {
+      keyboard: true,
+      ignoreBackdropClick: false,
+      initialState: { mode: 'request', email, subject },
+    });
+  }
+
+  // the new password, with the token of the link the user opened the designer with
+  setNewPassword(token: string) {
+    this.modalService.show(UserPasswordResetComponent, {
+      keyboard: true,
+      ignoreBackdropClick: true,
+      initialState: { mode: 'confirm', token },
+    });
   }
 
   // The same before a project is opened or saved, which a host may do for a user without an account as well

@@ -8,6 +8,7 @@ import { Subject } from 'rxjs';
 
 import { UserService } from '../../services/user.service';
 import { UserLoginComponent } from '../user-login/user-login.component';
+import { UserPasswordResetComponent } from '../user-password-reset/user-password-reset.component';
 import { UserRegisterComponent } from './user-register.component';
 
 // The registration of a new user, who is logged in right away and goes on with what the login
@@ -163,9 +164,35 @@ describe('UserRegisterComponent', () => {
     http.expectOne(() => true).flush({ error: 'email-exists' }, { status: 400, statusText: 'Bad Request' });
     fixture.detectChanges();
 
-    expect(shownError()).toBe('designer.user.error.email-exists');
+    expect(shownError()).toContain('designer.user.error.email-exists');
     expect(fixture.componentInstance.registering).toBe(false);
     expect(hide).not.toHaveBeenCalled();
+  });
+
+  it('offers a link to set a new password for an address which has an account', async () => {
+    await open();
+    fill();
+    submit();
+    http.expectOne(() => true).flush({ error: 'email-exists' }, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('.user-forgot-password').click();
+
+    expect(hide).toHaveBeenCalled();
+    expect(show).toHaveBeenCalledWith(
+      UserPasswordResetComponent,
+      jasmine.objectContaining({ initialState: jasmine.objectContaining({ mode: 'request', email: 'user@example.com' }) })
+    );
+  });
+
+  it('offers no such link for another error', async () => {
+    await open();
+    fill();
+    submit();
+    http.expectOne(() => true).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.user-forgot-password')).toBeNull();
   });
 
   it("says something went wrong, where the server didn't say what", async () => {

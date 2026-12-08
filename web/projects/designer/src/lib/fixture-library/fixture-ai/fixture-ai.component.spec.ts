@@ -246,6 +246,67 @@ describe('FixtureAiComponent', () => {
     expect(component.complete).toBe(false);
   });
 
+  it('tells that the model wants a name, and takes no link for one', () => {
+    open();
+    fill();
+    expect(element().querySelector('.fixture-ai-model-hint').textContent.trim()).toBe('designer.fixture-ai.model-hint');
+
+    for (const link of ['https://www.google.com/aclk?sa=L&ai=abc', 'WOKIE 400 https://example.com', 'www.cameo.com/wookie']) {
+      component.model = link;
+      fixture.detectChanges();
+
+      expect(component.complete).toBe(false);
+      expect(element().querySelector('.fixture-ai-model-is-link').textContent.trim()).toBe('designer.fixture-ai.model-is-link');
+      expect(element().querySelector('.fixture-ai-model-hint')).toBeNull();
+    }
+
+    component.model = 'Wookie 400 RGB';
+    fixture.detectChanges();
+    expect(component.complete).toBe(true);
+    expect(element().querySelector('.fixture-ai-model-is-link')).toBeNull();
+  });
+
+  it('warns that a link to a shop, a video or an ad rarely shows the DMX chart, and takes it all the same', () => {
+    open();
+    fill();
+    component.setSource('link');
+
+    for (const link of [
+      'https://youtube.com/shorts/Ic-CR6zFp1A?si=S6',
+      'https://youtu.be/abc',
+      'https://www.amazon.it/WD15AV2/dp/B0',
+      'https://www.ebay.co.uk/itm/123',
+      'https://de.aliexpress.com/item/1.html',
+      'https://www.google.com/aclk?sa=L&ai=DChsSEwig',
+    ]) {
+      component.link = link;
+      fixture.detectChanges();
+
+      expect(component.linkNotManual).toBe(true, link);
+      expect(component.complete).toBe(true, link);
+      expect(element().querySelector('.fixture-ai-link-not-manual').textContent.trim()).toBe('designer.fixture-ai.link-not-manual');
+    }
+
+    for (const link of [
+      'https://images.thomann.de/pics/atg/acdocs/par.pdf',
+      'https://www.chauvetdj.com/products/colorsplash-jr/',
+      'https://www.google.com/search?q=par',
+      'https://amazonia.example.com/manual.pdf',
+      'not a link',
+    ]) {
+      component.link = link;
+      fixture.detectChanges();
+
+      expect(component.linkNotManual).toBe(false, link);
+      expect(element().querySelector('.fixture-ai-link-not-manual')).toBeNull();
+    }
+
+    // only a link is checked
+    component.link = 'https://youtu.be/abc';
+    component.setSource('search');
+    expect(component.linkNotManual).toBe(false);
+  });
+
   it('refuses a manual larger than the API takes', () => {
     open();
 

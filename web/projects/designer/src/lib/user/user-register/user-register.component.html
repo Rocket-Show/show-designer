@@ -111,7 +111,11 @@
     </div>
     @if (error) {
     <div class="alert alert-primary" role="alert">
-      {{ 'designer.user.error.' + error | translate }}
+      {{ 'designer.user.error.' + error | translate }} @if (error === 'email-exists') {
+      <a href="#" class="d-block mt-1 user-forgot-password" (click)="forgotPassword(); (false)">{{
+        'designer.user.forgot-password' | translate
+      }}</a>
+      }
     </div>
     }
     <a href="#" (click)="login(); (false)">

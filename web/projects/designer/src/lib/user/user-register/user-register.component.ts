@@ -3,6 +3,7 @@ import { BsModalRef, BsModalService } from 'ngx-bootstrap/modal';
 import { Subject } from 'rxjs';
 import { UserService } from '../../services/user.service';
 import { UserLoginComponent } from '../user-login/user-login.component';
+import { UserPasswordResetComponent } from '../user-password-reset/user-password-reset.component';
 
 @Component({
   selector: 'lib-user-register',
@@ -35,6 +36,16 @@ export class UserRegisterComponent implements OnInit {
   login() {
     this.bsModalRef.hide();
     this.modalService.show(UserLoginComponent, { keyboard: true, ignoreBackdropClick: false, initialState: { subject: this.subject } });
+  }
+
+  // the address has an account already: a link to set a new password for it
+  forgotPassword() {
+    this.bsModalRef.hide();
+    this.modalService.show(UserPasswordResetComponent, {
+      keyboard: true,
+      ignoreBackdropClick: false,
+      initialState: { mode: 'request', email: this.email, subject: this.subject },
+    });
   }
 
   private emailIsValid(email: string): boolean {

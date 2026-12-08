@@ -165,6 +165,15 @@ export interface AiLooksResponse {
   requestsPerUserPerDay: number;
 }
 
+// What came of a request the designer stopped waiting for (see AiLooksService.recover): pending while the AI works on it,
+// answered with the looks, failed, or unknown (older than a day)
+export interface AiLooksAnswer {
+  state: 'pending' | 'answered' | 'failed' | 'unknown';
+  looks?: AiLooks;
+  requestsLast24Hours: number;
+  requestsPerUserPerDay: number;
+}
+
 export interface AiLooksStatus {
   available: boolean;
   requestsLast24Hours?: number;

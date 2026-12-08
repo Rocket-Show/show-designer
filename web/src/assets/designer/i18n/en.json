@@ -76,13 +76,27 @@
       "no-account-yet": "You don't have an account yet?",
       "login-required": "Please sign in to proceed.",
       "newsletter": "Email me what's new",
+      "forgot-password": "Forgot your password?",
+      "reset-title": "New password",
+      "reset-intro": "Enter the email address of your account. We'll send you a link to set a new password.",
+      "reset-send": "Send link",
+      "reset-sent": "If there is an account with {{email}}, a link to set a new password is on its way. It works for 2 hours. Please check your spam folder too.",
+      "reset-confirm-intro": "Choose a new password for your account.",
+      "new-password": "New password",
+      "reset-set": "Set password",
+      "reset-done": "Your new password is set, and you're logged in.",
+      "reset-new-link": "Send me a new link",
       "error": {
         "internal": "An internal error occured. Please try again or reach out to our support under the menu help.",
         "fill-all-fields": "Please fill in all fields.",
         "email-valid": "Please fill in a valid email address.",
         "password-mismatch": "The passwords do not match.",
-        "wrong-credentials": "The credentials are wrong. Please reach out to our support under the menu help, if needed.",
-        "email-exists": "This email address already exists. Please reach out to our support under the menu help, if needed."
+        "wrong-credentials": "The email address or the password is wrong. If you forgot your password, set a new one with the link above.",
+        "email-exists": "There is an account with this email address already. Log in, or set a new password if you forgot it.",
+        "reset-invalid": "This link doesn't work anymore: it was used already, or it is older than 2 hours.",
+        "reset-limit-reached": "We sent you 3 links in the last hour already. Please check your mailbox and your spam folder, or try again later.",
+        "mail-unavailable": "A new password can't be set by mail here. Please reach out to our support under the menu help.",
+        "mail-failed": "The mail could not be sent. Please try again later, or reach out to our support under the menu help."
       }
     },
     "project": {
@@ -865,6 +879,7 @@
       "open": "Open: {{panels}}"
     },
     "ai": {
+      "recovered": "The AI finished your last request after the page was closed. Here are its looks.",
       "title": "Design with AI",
       "unavailable": "The AI looks aren't available on this server.",
       "no-fixtures": "Add fixtures to the fixture pool first: the AI designs the looks for them.",
@@ -1033,7 +1048,10 @@
       "source-link": "Link",
       "source-search": "Let the AI search",
       "source-manual-hint": "The manual of the fixture as a PDF, with its DMX chart.",
-      "source-link-hint": "The address of the manual of the fixture on the web.",
+      "source-link-hint": "A link to the manual (PDF) or to the manufacturer's page with the DMX chart.",
+      "model-hint": "The model's name, as on the fixture or its box, e.g. \"Show Bar Pro 16x10W\".",
+      "model-is-link": "This is a link. Please type the model's name here, and give the link under Manual → Link.",
+      "link-not-manual": "This looks like a shop, video or ad page, which rarely shows the DMX chart. A link to the manual (PDF) or to the manufacturer's page works best, or let the AI search.",
       "source-search-hint": "The AI searches the web for the manual of the fixture.",
       "mode": "DMX mode (optional)",
       "mode-placeholder": "e.g. 14-channel",

@@ -297,6 +297,34 @@ test.describe('AI looks', () => {
       expect(request.body.scene).toBe(1);
     });
 
+    test('shows the looks the AI finished after the page was reloaded', async ({ designer, api, page }) => {
+      api.aiDelayMillis = 2500;
+      await designer.open();
+      await openAiLooks(designer);
+      await aiPanel(page).getByLabel('What should the show look like?').fill('Synthwave, building up to a big chorus');
+      await aiPanel(page).getByRole('button', { name: 'Design', exact: true }).click();
+      await expect.poll(() => api.requestsTo('POST ai-looks').length).toBe(1);
+
+      // reloaded while the AI works: the designer asks for the answer until it is there, and shows it in the panel
+      await designer.reload();
+      const dialog = aiPanel(page);
+      await expect(dialog.getByRole('heading', { name: 'Neon night' })).toBeVisible({ timeout: 15000 });
+      await expect(dialog.locator('.ai-scene')).toHaveCount(4);
+      await expect(designer.toast('The AI finished your last request after the page was closed')).toBeVisible();
+      await expect(dialog.getByText('19 of 20 requests left today')).toBeVisible();
+
+      const [sent] = api.requestsTo('POST ai-looks');
+      const asked = api.requestsTo('GET ai-looks').filter((request) => request.params.request);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(asked.every((request) => request.params.request === sent.params.request)).toBe(true);
+      expect(api.requestsTo('POST ai-looks').length).toBe(1);
+
+      // once shown, it is not asked for again
+      await designer.reload();
+      await expect(designer.toast('The AI finished your last request')).toHaveCount(0);
+      expect(api.requestsTo('GET ai-looks').filter((request) => request.params.request).length).toBe(asked.length);
+    });
+
     test('adds one more scene to the looks, left to the AI', async ({ designer, api, page }) => {
       const talk = { name: 'Talk', section: 'talk', energy: 1, presets: ['blue-wash'], fadeInBeats: 4, fadeOutBeats: 4 };
       api.aiLooks = [neonNight, { ...neonNight, scenes: [...neonNight.scenes, talk] }];
