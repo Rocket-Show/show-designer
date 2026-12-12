@@ -12,7 +12,8 @@ import { SceneService } from './scene.service';
 import { TimelineService } from './timeline.service';
 
 // how the engine stands: not asked for, being loaded, ready, or not to be had (engine.wasm is not there)
-export type EngineState = 'off' | 'loading' | 'ready' | 'missing';
+// failed: the engine threw while it played (see giveUp), the TypeScript engine plays from then on
+export type EngineState = 'off' | 'loading' | 'ready' | 'missing' | 'failed';
 
 // A difference between the two engines: where, and the value each of them came to (undefined: none)
 export interface EngineDifference {
@@ -37,6 +38,10 @@ export interface EngineComparison {
 // the parts of a project which say what the designer previews rather than what the show is: the engine is told them
 // with each frame, so a change of them doesn't compile the project again. The master dimmer is the engine's master
 // dimmer of the host (the compiled show keeps it at full).
+// The uuid of the composition which hands the engine the tempo of the project (see projectJson): no uuid of the designer
+// has a "~" in it
+export const projectTempoCompositionUuid = '~project-tempo';
+
 const previewKeys = [
   'id',
   'shareToken',
@@ -164,6 +169,12 @@ export class EnginePreviewService implements OnDestroy {
     return this.configService.sharedEngine && this.state === 'ready';
   }
 
+  // whether the preview offers to compare the engine playing it with the TypeScript engine (see
+  // ConfigService.engineComparison)
+  get comparable(): boolean {
+    return this.configService.engineComparison && this.playing && !this.unplayable;
+  }
+
   // Compile the project again on the next frame, whatever changed (a change the project's JSON doesn't show)
   invalidate() {
     this.compiledSignature = undefined;
@@ -179,6 +190,27 @@ export class EnginePreviewService implements OnDestroy {
 
     if (!withProfiles) {
       delete copy.fixtureProfiles;
+    }
+
+    // The engine plays what isn't on a timeline at the tempo of the composition selected, else at 120 beats a minute;
+    // it knows no tempo of a project. Without a composition selected, the tempo of the project (see
+    // Project.beatsPerMinute) is handed to it as a composition of its own, selected, which never plays: like the
+    // TypeScript engine, the preview follows the tempo of the project then.
+    const compositions = project.compositions || [];
+
+    if (!compositions.some((composition) => composition.uuid === project.selectedCompositionUuid)) {
+      copy.compositions = [
+        ...compositions,
+        {
+          uuid: projectTempoCompositionUuid,
+          name: '',
+          syncType: 'none',
+          beatsPerMinute: project.beatsPerMinute,
+          timeSignatureUpper: 4,
+          timeSignatureLower: 4,
+        } as any,
+      ];
+      copy.selectedCompositionUuid = projectTempoCompositionUuid;
     }
 
     return JSON.stringify(copy);
@@ -392,6 +424,29 @@ export class EnginePreviewService implements OnDestroy {
       return undefined;
     }
 
+    try {
+      return this.playFrame(timeMillis, audio);
+    } catch (error) {
+      this.giveUp(error);
+      return undefined;
+    }
+  }
+
+  // An error of the engine (a trap of engine.wasm, an export it lacks): the preview, which calls it in each frame, goes on
+  // with the TypeScript engine, for good. An engine which trapped once is no longer trusted with the preview.
+  private giveUp(error: any) {
+    console.error('The shared lighting engine failed, the preview plays with the TypeScript engine from now on', error);
+    this.state = 'failed';
+
+    try {
+      this.forgetShow();
+    } catch {
+      // (the show of a broken engine is left to the garbage)
+      this.show = undefined;
+    }
+  }
+
+  private playFrame(timeMillis: number, audio?: AudioFrames): Map<CachedFixture, FixtureChannelValue[]> {
     const show = this.currentShow();
 
     if (!show || !this.setInputs(show, timeMillis, audio)) {
@@ -444,8 +499,13 @@ export class EnginePreviewService implements OnDestroy {
       return undefined;
     }
 
-    const universe = this.show.universe(this.show.index.universes.indexOf(universeUuid === undefined ? '' : universeUuid));
-    return universe ? Array.prototype.slice.call(universe) : undefined;
+    try {
+      const universe = this.show.universe(this.show.index.universes.indexOf(universeUuid === undefined ? '' : universeUuid));
+      return universe ? Array.prototype.slice.call(universe) : undefined;
+    } catch (error) {
+      this.giveUp(error);
+      return undefined;
+    }
   }
 
   // Compare the engine with the TypeScript engine at the passed moments: the values of every channel of every part,

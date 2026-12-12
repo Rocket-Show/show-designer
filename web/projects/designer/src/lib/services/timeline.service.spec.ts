@@ -1714,9 +1714,11 @@ describe('TimelineService keeping the tempo', () => {
     service.selectedComposition = undefined;
     expect(service.beatsPerMinute).toBe(90);
 
-    // a composition without a tempo plays at the one of the project
+    // a composition saved without a tempo plays at 120, like the engine plays it
     service.selectedComposition = new Composition({ name: 'Old' });
-    expect(service.beatsPerMinute).toBe(90);
+    expect(service.beatsPerMinute).toBe(120);
+    service.selectedComposition = new Composition({ name: 'Old', beatsPerMinute: '' });
+    expect(service.beatsPerMinute).toBe(120);
   });
 
   it('is set on the composition selected, which moves its grid along', () => {

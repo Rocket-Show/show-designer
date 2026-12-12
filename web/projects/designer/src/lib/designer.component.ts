@@ -154,6 +154,13 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     this.enginePreviewService.setOn(value === true);
   }
 
+  // the preview offers to compare the shared lighting engine with the TypeScript engine (see
+  // ConfigService.engineComparison)
+  @Input()
+  set engineComparison(value: boolean) {
+    this.configService.engineComparison = value === true;
+  }
+
   // where engine.wasm is loaded from (see ConfigService.engineUrl)
   @Input()
   set engineUrl(value: string) {

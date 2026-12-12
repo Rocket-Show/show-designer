@@ -51,6 +51,10 @@ export class ConfigService {
   // EnginePreviewService). Off by default: the shared engine is being compared with the TypeScript engine.
   public sharedEngine = false;
 
+  // When true, the preview offers to compare the shared lighting engine playing it with the TypeScript engine (a tool for
+  // the developers of the engine while both exist, see EnginePreviewService.compare). Off by default.
+  public engineComparison = false;
+
   // where engine.wasm is loaded from. It is not part of the library (see web/engine/build.sh).
   public engineUrl = 'assets/engine/engine.wasm';
 

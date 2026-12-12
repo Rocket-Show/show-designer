@@ -6,19 +6,20 @@ engine written once, in Rust, in the repository `Rocket-Show/lighting-engine`. T
 it. How the engine itself works (its core, its compiler, the compiled show, the boundary of `engine.wasm`) is in that
 repository: `concept.md`, `docs/format.md` and `README.md`.
 
-Status: steps 1 and 2 built and online, 21 November 2026: the preview and the DMX channels play with `engine.wasm`
-behind a switch which is off by default (`?engine=shared` in the online app). Steps 3 and 4 are decisions of a release.
-The engine is the revision `9801adf` of `Rocket-Show/lighting-engine` (its `main`), unchanged.
+Status: steps 1 and 2 built and online, 21 November 2026; step 3 online since 12 December 2026: the online app plays the
+preview and the DMX channels with `engine.wasm` by default (`?engine=typescript` plays them with the TypeScript engine,
+to compare the two). The library keeps the switch off for its hosts, which turn it on with `sharedEngine`. Step 4 is
+open. The engine is the revision `9801adf` of `Rocket-Show/lighting-engine` (its `main`), unchanged.
 
 ## 1. Decisions
 
-| Topic            | Decision                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| How it is loaded | **`engine.wasm`**, the same file Rocket Show loads, behind a thin TypeScript wrapper                                    |
-| A recompile      | **Has to feel instant**: an edit reaches the preview on the next animation frame                                        |
-| The switch       | **Behind a switch**, compared with the TypeScript engine while both exist; then the TypeScript engine is deleted        |
-| Old projects     | **Migrated in TypeScript, as today**, before they are handed over: the engine's compiler reads the current version only |
-| The cases        | **Move to the engine's repository** once the preview plays with it; until then they are recorded here                   |
+| Topic            | Decision                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| How it is loaded | **`engine.wasm`**, the same file Rocket Show loads, behind a thin TypeScript wrapper                                                                                     |
+| A recompile      | **Has to feel instant**: an edit reaches the preview on the next animation frame                                                                                         |
+| The switch       | **Behind a switch**, compared with the TypeScript engine while both exist; then the TypeScript engine is deleted. On by default in the online app since 12 December 2026 |
+| Old projects     | **Migrated in TypeScript, as today**, before they are handed over: the engine's compiler reads the current version only                                                  |
+| The cases        | **Move to the engine's repository** once the preview plays with it; until then they are recorded here                                                                    |
 
 ## 2. Today
 
@@ -68,10 +69,10 @@ is a complete host in JavaScript):
 | `services/engine-preview.service.ts`               | Keeps the compiled show equal to the project and plays the frames of the preview with it; compares it with the TypeScript engine                                                                                                          |
 | `PreviewService.getChannelValues`                  | Asks the engine first while the switch is on, the TypeScript engine (`getTypeScriptChannelValues`) otherwise                                                                                                                              |
 | `DmxService.getUniverseValues`                     | Sends the universes the engine worked out in the same frame                                                                                                                                                                               |
-| The switch                                         | The input `sharedEngine` of `lib-designer` (`ConfigService.sharedEngine`, off), with `engineUrl` (default `assets/engine/engine.wasm`); the online app turns it on with `?engine=shared`                                                  |
+| The switch                                         | The input `sharedEngine` of `lib-designer` (`ConfigService.sharedEngine`, off), with `engineUrl` (default `assets/engine/engine.wasm`); the online app turns it on, unless `?engine=typescript`                                           |
 | The comparison                                     | While the engine plays, a button of the preview compares it with the TypeScript engine over the next 50 frames (2 s): every value of every part and every DMX channel; the differences beyond 1 go to the console                         |
 | `web/engine/build.sh`                              | Builds `engine.wasm` from the engine at the pinned revision into `web/engine/`, which git ignores. The dev server and the production build of the app serve it, the library leaves it out                                                 |
-| `engine-conformance.spec.ts`, `e2e/engine.spec.ts` | Play the cases and the app with the real `engine.wasm`; skipped without it, so on CI, which can't build it                                                                                                                                |
+| `engine-conformance.spec.ts`, `e2e/engine.spec.ts` | Play the cases and the app with the real `engine.wasm`; skipped without it. CI builds it (`engine/build.sh`, cached by the pinned revision)                                                                                               |
 
 The project is compiled again on the frame after it changed: each frame compares its JSON without the profiles and
 without what only says what is previewed (the selection, the identified fixtures, the faders, the holds, the master
@@ -96,6 +97,11 @@ What the implementation decided differently from the table above:
   for it yet.
 - **Holds.** The holds are passed again with every frame (`le_forget_holds`, `le_add_hold`); `le_set_holding` is not
   needed, the time held grows in the designer.
+- **The tempo of the project.** The engine plays what isn't on a timeline at the tempo of the composition selected, else
+  at 120 beats a minute: it knows no tempo of a project (`Project.beatsPerMinute`). While no composition is selected,
+  the project the engine compiles gets one more composition, `~project-tempo`, selected, with the tempo of the project,
+  which never plays (`EnginePreviewService.projectJson`). A tempo of the project in the engine would replace it; Rocket
+  Show and the stick need one as well to play the scenes without a composition at it.
 
 ## 4. A recompile has to feel instant
 
@@ -148,11 +154,11 @@ The engine computes in single precision and on whole nanoseconds, where the Type
 
 ## 7. The conformance cases
 
-Until the preview plays with the engine, the cases are recorded here and copied to Rocket Show and to the engine, as
-today. The engine compares them within ±1 and publishes a digest of the bits it comes to
+Until the TypeScript engine is deleted (step 4), the cases are recorded here and copied to Rocket Show and to the
+engine, as today. The engine compares them within ±1 and publishes a digest of the bits it comes to
 (`conformance/core-digests.json`), which `engine.wasm` in Node already matches.
 
-Once the switch is on by default, the engine's repository owns the cases: the expected values are recorded from the
+With step 4, the engine's repository owns the cases: the expected values are recorded from the
 engine and compared exactly, and this repository's CI runs `engine.wasm` in Node against the digests.
 `conformance.spec.ts`, `services/parity.spec.ts` and the cases of `PreviewService like Rocket Show plays it` go with the
 TypeScript engine.
@@ -163,7 +169,7 @@ TypeScript engine.
 | ------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. Spike      | `engine.wasm` loaded in the designer, the compile of the 60-fixture rig timed in the browser              | A compile under 10 ms, or only the changed preset is compiled | Done: 0.8 ms (section 4)                                                                                                                              |
 | 2. The switch | The preview and the live output on `engine.wasm` behind a switch, compared with the TypeScript engine     | No difference beyond 1 on real projects                       | Built, off by default. No difference beyond 1 in the cases but the 136 known ones, nor on the template of Rocket Show; few real projects compared yet |
-| 3. Default    | A release with the switch on by default                                                                   | A release without differences reported                        | Open: needs `engine.wasm` shipped with the designer, which waits for the licence of the engine                                                        |
+| 3. Default    | A release with the switch on by default                                                                   | A release without differences reported                        | Done 12 December 2026: on by default in the online app, `?engine=typescript` turns it off; hosts of the library decide with `sharedEngine`            |
 | 4. Clean-up   | The TypeScript engine, its specs and the recording of the cases are deleted; the cases move to the engine |                                                               | Open                                                                                                                                                  |
 
 The designer switches before Rocket Show: the recorded values come from it, and it updates itself, so a fault is fixed
@@ -174,8 +180,8 @@ engine features land in the shared engine only.
 **Shipping `engine.wasm`.** The engine is open source since 21 November 2026
 ([Rocket-Show/lighting-engine](https://github.com/Rocket-Show/lighting-engine), GPL-3.0-or-later, like the designer).
 The binary isn't committed: `web/engine/build.sh` builds it (from a checkout of the engine next to this repository, or
-else cloned from GitHub), and the production build of the app serves it at `assets/engine/engine.wasm`, which is only
-fetched with the switch on. The library leaves it out: a host serves one and passes `engineUrl`.
+else cloned from GitHub), and the production build of the app serves it at `assets/engine/engine.wasm`, which is fetched
+while the switch is on (by default in the online app). CI builds it as well. The library leaves it out: a host serves one and passes `engineUrl`.
 
 Sources: the lighting engine (`Rocket-Show/lighting-engine`: `concept.md`, `docs/format.md`, `README.md`,
 `conformance/DIFFERENCES.md`). Read on 11 November 2026, the revisions `ed1768c`, `5f84480` and `9801adf` again on 21 November 2026.
