@@ -10,6 +10,7 @@ import { PresetFixture } from './preset-fixture';
 import { Scene } from './scene';
 import { UniverseConfig } from './universe-config';
 import { ProjectPixelPalette } from './pixel-palette';
+import { readProjectNumber } from './project-number';
 
 // What a project has besides what the designer knows of it, by the project: e.g. what a host keeps in it (the set of a
 // stick). The designer doesn't read it, but saves it with the project again, so a project opened and saved here keeps
@@ -17,6 +18,9 @@ import { ProjectPixelPalette } from './pixel-palette';
 const unknownFields = new WeakMap<Project, { [key: string]: any }>();
 
 export class Project {
+  // the tempo of a project which has none (see beatsPerMinute)
+  static readonly defaultBeatsPerMinute = 120;
+
   public id: number;
   public version: number;
   public uuid: string;
@@ -73,6 +77,11 @@ export class Project {
   // fixture without a dimmer (see FixtureService.openColorDimmers). It stays dark while its colors are off. A project
   // of a version before 11 keeps its dimmers off, the way it was played then.
   public colorDimmersAtFull = true;
+
+  // The tempo of the project in beats per minute: the scenes played without a composition run at it (the effects and the
+  // steps set in beats), and a new composition starts at it. A composition has a tempo of its own. A project saved
+  // before it had one plays at 120, like then.
+  public beatsPerMinute = Project.defaultBeatsPerMinute;
 
   public selectedCompositionUuid: string;
 
@@ -134,6 +143,8 @@ export class Project {
     this.stepPreviewStartMillis = 0;
     this.previewPreset = data.previewPreset;
     this.colorDimmersAtFull = data.colorDimmersAtFull ?? true;
+    const beatsPerMinute = readProjectNumber(data.beatsPerMinute);
+    this.beatsPerMinute = beatsPerMinute > 0 ? beatsPerMinute : Project.defaultBeatsPerMinute;
     this.selectedCompositionUuid = data.selectedCompositionUuid;
     this.pixelPalettes = Array.isArray(data.pixelPalettes)
       ? data.pixelPalettes.map((palette: any) => new ProjectPixelPalette(palette))

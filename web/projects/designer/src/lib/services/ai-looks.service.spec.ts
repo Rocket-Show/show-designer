@@ -464,8 +464,11 @@ describe('AiLooksService', () => {
       expect(project.scenes.length).toBe(0);
     });
 
-    it('follow the tempo of the composition open, or 120 beats a minute', () => {
+    it('follow the tempo of the composition open, else the one of the project', () => {
       expect(service.getTempo()).toBe(120);
+
+      projectService.project.beatsPerMinute = 92;
+      expect(service.getTempo()).toBe(92);
 
       TestBed.inject(TimelineService).selectedComposition = new Composition({ beatsPerMinute: 127.6 });
       expect(service.getTempo()).toBe(128);

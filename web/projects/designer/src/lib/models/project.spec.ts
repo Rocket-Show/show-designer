@@ -42,4 +42,19 @@ describe('Project', () => {
     expect(fresh.emberSet).toBeUndefined();
     expect(Object.keys(fresh)).not.toContain('toJSON');
   });
+
+  it('keeps a tempo of its own, saved with it, and plays a project without one at 120', () => {
+    expect(new Project().beatsPerMinute).toBe(120);
+    expect(new Project({ name: 'Old' }).beatsPerMinute).toBe(120);
+
+    const project = new Project({ name: 'Gig', beatsPerMinute: 96 });
+    expect(project.beatsPerMinute).toBe(96);
+    expect(JSON.parse(JSON.stringify(project)).beatsPerMinute).toBe(96);
+
+    // as text (a field of a form), and no tempo at all
+    expect(new Project({ beatsPerMinute: '128' }).beatsPerMinute).toBe(128);
+    for (const none of [0, -5, '', 'fast', null]) {
+      expect(new Project({ beatsPerMinute: none }).beatsPerMinute).toBe(120);
+    }
+  });
 });

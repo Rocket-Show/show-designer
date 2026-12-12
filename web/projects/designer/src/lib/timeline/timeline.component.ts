@@ -1416,6 +1416,8 @@ export class TimelineComponent implements AfterViewInit, OnDestroy {
     const composition = new Composition();
     composition.uuid = this.uuidService.getUuid();
     composition.name = 'New Composition';
+    // at the tempo of the project (the one of an audio file is guessed over it when the file is loaded)
+    composition.beatsPerMinute = this.projectService.project.beatsPerMinute || composition.beatsPerMinute;
 
     this.openCompositionSettings(undefined, composition);
   }

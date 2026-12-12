@@ -783,7 +783,7 @@ export class PreviewService implements OnDestroy {
   // the tempo the curves synced to the beat follow. a preset can be edited without a
   // composition being open, which leaves the curves on their default tempo.
   private getBeatsPerMinute(): number {
-    return this.timelineService.selectedComposition?.beatsPerMinute ?? EffectCurve.defaultBeatsPerMinute;
+    return this.timelineService.beatsPerMinute;
   }
 
   // a preset that is not placed in a composition has no moment it starts at: the preview

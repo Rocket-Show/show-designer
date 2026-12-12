@@ -781,11 +781,12 @@ describe('PreviewService like Rocket Show plays it', () => {
     expect(channelValues('head', [preset([{ fixtureUuid: 'head' }], [dimmer])])['Dimmer']).toBe(255);
   });
 
-  it('runs the curves on the tempo of the composition open in the designer', () => {
-    const service = new PreviewService(undefined, undefined, undefined, undefined, { selectedComposition: undefined } as any, undefined);
+  it('runs the curves on the tempo playing: of the composition open in the designer, else of the project', () => {
+    const timeline = { beatsPerMinute: 120 };
+    const service = new PreviewService(undefined, undefined, undefined, undefined, timeline as any, undefined);
     expect(service['getBeatsPerMinute']()).toBe(120);
 
-    service['timelineService'].selectedComposition = new Composition({ beatsPerMinute: 60 });
+    timeline.beatsPerMinute = 60;
     expect(service['getBeatsPerMinute']()).toBe(60);
   });
 });

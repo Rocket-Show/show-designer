@@ -1464,7 +1464,7 @@ export class EffectCurveComponent implements OnInit, OnDestroy {
   // the tempo the grid draws a curve synced to the beat at. a preset can be edited without
   // a composition being open, which leaves the curve on its default tempo.
   public get beatsPerMinute(): number {
-    return this.timelineService.selectedComposition?.beatsPerMinute ?? EffectCurve.defaultBeatsPerMinute;
+    return this.timelineService.beatsPerMinute;
   }
 
   private drawCurrentValue(

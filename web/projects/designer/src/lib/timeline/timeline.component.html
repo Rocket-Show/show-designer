@@ -68,6 +68,9 @@
         } }
       </div>
 
+      <!-- the tempo: of the composition selected, else of the project -->
+      <lib-timeline-tempo class="my-auto mr-3"></lib-timeline-tempo>
+
       @if (timelineService.selectedComposition) {
       <div class="d-flex w-100">
         @if (timelineService.duration) {

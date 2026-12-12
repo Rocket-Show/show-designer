@@ -1682,3 +1682,73 @@ describe('TimelineService with the compositions of Rocket Show', () => {
     expect(service.externalComposition.durationMillis).toBe(1000);
   });
 });
+
+// The tempo playing: the one of the composition selected, else the one of the project
+describe('TimelineService keeping the tempo', () => {
+  let service: TimelineService;
+  let projectService: ProjectService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+    projectService = TestBed.inject(ProjectService);
+    projectService.project = new Project({
+      compositions: [
+        { uuid: 'one', name: 'One', beatsPerMinute: 120 },
+        { uuid: 'two', name: 'Two', beatsPerMinute: 120 },
+      ],
+    });
+    service.selectedComposition = projectService.project.compositions[0];
+  });
+
+  it('is the one of the composition selected, else the one of the project', () => {
+    projectService.project.beatsPerMinute = 90;
+    projectService.project.compositions[0].beatsPerMinute = 128;
+
+    expect(service.beatsPerMinute).toBe(128);
+
+    service.selectedComposition = undefined;
+    expect(service.beatsPerMinute).toBe(90);
+
+    // a composition without a tempo plays at the one of the project
+    service.selectedComposition = new Composition({ name: 'Old' });
+    expect(service.beatsPerMinute).toBe(90);
+  });
+
+  it('is set on the composition selected, which moves its grid along', () => {
+    const changes = jasmine.createSpy('changes');
+    service.detectChanges.subscribe(changes);
+
+    expect(service.setBeatsPerMinute(140)).toBe(true);
+
+    expect(projectService.project.compositions[0].beatsPerMinute).toBe(140);
+    expect(projectService.project.beatsPerMinute).toBe(120);
+    expect(changes).toHaveBeenCalled();
+  });
+
+  it('is set on the project without a composition', () => {
+    service.selectedComposition = undefined;
+
+    expect(service.setBeatsPerMinute(87.456)).toBe(true);
+
+    expect(projectService.project.beatsPerMinute).toBe(87.46);
+    expect(projectService.project.compositions.map((composition) => composition.beatsPerMinute)).toEqual([120, 120]);
+  });
+
+  it('leaves out a tempo which is none, or outside of what can be set', () => {
+    service.selectedComposition = undefined;
+    projectService.project.beatsPerMinute = 100;
+
+    for (const wrong of [NaN, 0, -1, 19, 401, Infinity, undefined, '120' as any]) {
+      expect(service.setBeatsPerMinute(wrong)).toBe(false);
+    }
+
+    expect(projectService.project.beatsPerMinute).toBe(100);
+    expect(service.setBeatsPerMinute(20)).toBe(true);
+    expect(service.setBeatsPerMinute(400)).toBe(true);
+  });
+});

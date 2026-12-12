@@ -1,0 +1,27 @@
+<div class="d-flex align-items-center tl-tempo">
+  <input
+    type="text"
+    inputmode="decimal"
+    class="sd-value-input tl-tempo-input"
+    [value]="shown"
+    (change)="set($any($event.target).value, $any($event.target))"
+    (keydown.enter)="$any($event.target).blur()"
+    [attr.aria-label]="'designer.timeline.tempo' | translate"
+    [popover]="(ofComposition ? 'designer.timeline.tempo-hint-composition' : 'designer.timeline.tempo-hint-project') | translate"
+    container="body"
+    placement="top"
+    triggers="mouseenter:mouseleave"
+  />
+  <span class="ml-1 tl-tempo-unit">{{ 'designer.timeline.beats-per-minute' | translate }}</span>
+  <a
+    href="#"
+    class="btn btn-secondary m-0 py-1 ml-2 tl-tap"
+    role="button"
+    (click)="tap(); (false)"
+    [popover]="'designer.timeline.tap-hint' | translate"
+    container="body"
+    placement="top"
+    triggers="mouseenter:mouseleave"
+    >{{ 'designer.timeline.tap' | translate }}</a
+  >
+</div>
