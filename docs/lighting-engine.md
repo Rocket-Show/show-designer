@@ -10,8 +10,8 @@ Status: steps 1 to 3 online by 12 December 2026, step 4 the same day: the design
 channels with `engine.wasm` only. The TypeScript engine (its computing of the values and the universes, the switch and
 the comparison of the two) is deleted. Its maths in `models` stays where the editors draw with it (the curves and the
 pixel patterns of the effect cards, the step list, the AI looks compiler). Every host of the library serves
-`engine.wasm` (`engineUrl`). The engine is the revision `9801adf` of `Rocket-Show/lighting-engine` (its `main`),
-unchanged.
+`engine.wasm` (`engineUrl`). The engine is the revision `2fc99b8` of `Rocket-Show/lighting-engine` (its `main`, since
+12 December 2026: `9801adf` plus the tempo of the project).
 
 ## 1. Decisions
 
@@ -101,11 +101,10 @@ What the implementation decided differently from the table above:
   for it yet.
 - **Holds.** The holds are passed again with every frame (`le_forget_holds`, `le_add_hold`); `le_set_holding` is not
   needed, the time held grows in the designer.
-- **The tempo of the project.** The engine plays what isn't on a timeline at the tempo of the composition selected, else
-  at 120 beats a minute: it knows no tempo of a project (`Project.beatsPerMinute`). While no composition is selected,
-  the project the engine compiles gets one more composition, `~project-tempo`, selected, with the tempo of the project,
-  which never plays (`EnginePreviewService.projectJson`). A tempo of the project in the engine would replace it; Rocket
-  Show and the stick need one as well to play the scenes without a composition at it.
+- **The tempo of the project.** The engine plays what isn't on a timeline at the tempo of the composition selected,
+  else at the tempo of the project (`Project.beatsPerMinute`, in the project JSON it compiles; format 1.1 of the
+  engine, `2fc99b8`), else at 120 beats a minute. Up to `9801adf` it knew no tempo of a project, and the designer
+  handed it one as a hidden composition selected (`~project-tempo`), which is gone.
 
 ## 4. A recompile has to feel instant
 
@@ -187,4 +186,4 @@ else cloned from GitHub), and the production build of the app serves it at `asse
 while the switch is on (by default in the online app). CI builds it as well. The library leaves it out: a host serves one and passes `engineUrl`.
 
 Sources: the lighting engine (`Rocket-Show/lighting-engine`: `concept.md`, `docs/format.md`, `README.md`,
-`conformance/DIFFERENCES.md`). Read on 11 November 2026, the revisions `ed1768c`, `5f84480` and `9801adf` again on 21 November 2026.
+`conformance/DIFFERENCES.md`). Read on 11 November 2026, the revisions `ed1768c`, `5f84480` and `9801adf` again on 21 November 2026, `2fc99b8` on 12 December 2026.

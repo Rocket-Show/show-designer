@@ -9,7 +9,7 @@
 # Needs Rust with the target wasm32-unknown-unknown, and a checkout of Rocket-Show/lighting-engine (LIGHTING_ENGINE,
 # default ../lighting-engine next to this repository) or else the internet to clone it from GitHub.
 set -e
-revision=9801adfd1765365f8c3e2464a82ce0304763e3d7
+revision=2fc99b84de3173772b4ef1ab87174ffa545f5dc4
 
 here="$(cd "$(dirname "$0")" && pwd)"
 engine="${LIGHTING_ENGINE:-$here/../../../lighting-engine}"

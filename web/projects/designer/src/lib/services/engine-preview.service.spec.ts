@@ -14,7 +14,7 @@ import { Project } from '../models/project';
 import { Scene } from '../models/scene';
 import { ConfigService } from './config.service';
 import { DmxService } from './dmx.service';
-import { EnginePreviewService, projectTempoCompositionUuid } from './engine-preview.service';
+import { EnginePreviewService } from './engine-preview.service';
 import { FixtureService } from './fixture.service';
 import { PresetService } from './preset.service';
 import { PreviewService } from './preview.service';
@@ -138,37 +138,22 @@ describe('EnginePreviewService', () => {
     expect(service.compileMillis).toBeGreaterThanOrEqual(0);
   });
 
-  it('hands the engine the tempo of the project as a composition selected, while none is', () => {
+  it('hands the engine the tempo of the project with it, and its compositions as they are', () => {
     project.beatsPerMinute = 96;
 
     service.getChannelValues(0);
 
     const compiled = JSON.parse(fake.compiled[0]);
-    expect(compiled.compositions.map((composition: any) => composition.uuid)).toEqual(['song', projectTempoCompositionUuid]);
-    expect(compiled.compositions[1]).toEqual(
-      jasmine.objectContaining({ uuid: projectTempoCompositionUuid, syncType: 'none', beatsPerMinute: 96, timeSignatureUpper: 4 })
-    );
-    expect(compiled.selectedCompositionUuid).toBe(projectTempoCompositionUuid);
-    // the project itself stays as it is
-    expect(project.compositions.length).toBe(1);
-    expect(project.selectedCompositionUuid).toBeUndefined();
+    expect(compiled.beatsPerMinute).toBe(96);
+    expect(compiled.compositions.map((composition: any) => composition.uuid)).toEqual(['song']);
+    expect(compiled.selectedCompositionUuid).toBeUndefined();
 
     // a new tempo compiles the show again
     project.beatsPerMinute = 100;
     edited();
     service.getChannelValues(1);
     expect(fake.compiled.length).toBe(2);
-    expect(JSON.parse(fake.compiled[1]).compositions[1].beatsPerMinute).toBe(100);
-  });
-
-  it('hands the engine no such composition while one of the project is selected', () => {
-    project.selectedCompositionUuid = 'song';
-
-    service.getChannelValues(0);
-
-    const compiled = JSON.parse(fake.compiled[0]);
-    expect(compiled.compositions.map((composition: any) => composition.uuid)).toEqual(['song']);
-    expect(compiled.selectedCompositionUuid).toBe('song');
+    expect(JSON.parse(fake.compiled[1]).beatsPerMinute).toBe(100);
   });
 
   it('looks at the project again only after the user did something, or after half a second', () => {
