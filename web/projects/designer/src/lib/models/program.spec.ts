@@ -45,6 +45,13 @@ describe('program', () => {
     expect(getProgramChannelValue(autoOnly, 0, false, 0.5)).toBeUndefined();
   });
 
+  it('should play no program on a channel which has none', () => {
+    const dimmer = channelOf({ capability: { type: 'Intensity' } });
+
+    expect(getProgramChannelValue(dimmer, 0, false, 0.5)).toBeUndefined();
+    expect(getProgramChannelValue(dimmer, 1, false, 0.5)).toBeUndefined();
+  });
+
   it('should run a program at its speed, none as no function', () => {
     // slow to fast within the range of the program, the other way round where it runs the other way
     expect(getProgramChannelValue(programs, 1, false, 0.5)).toBeCloseTo(24.5, 9);

@@ -215,6 +215,23 @@ describe('EnginePreviewService', () => {
     expect(fake.compiled.length).toBe(4);
   });
 
+  it('runs the steps of a scene of the AI looks from the moment it was picked', () => {
+    const scene = new Scene({ uuid: 'ai-scene', name: 'AI', presetUuids: ['ai-look'] });
+    const look = new Preset({ uuid: 'ai-look', name: 'AI look', fixtures: [{ fixtureUuid: 'par' }], steps: [{ uuid: 'ai-look-1' }] });
+    fake.index = {
+      ...indexOf(),
+      presets: ['look', 'ai-look'],
+      steps: [['look-1', 'look-2'], ['ai-look-1']],
+      scenes: ['scene-1', 'scene-2', 'ai-scene'],
+    };
+
+    previewService.previewAiScene(scene, [look], 2500);
+    service.getChannelValues(3000);
+
+    // (running, from 2.5 s on)
+    expect(fake.callsOf('le_set_step_preview').pop()).toEqual([1, 1, 2500000]);
+  });
+
   it('plays a scene of the AI looks, compiled into the show, and lets it go again', () => {
     const scene = new Scene({ uuid: 'ai-scene', name: 'AI', presetUuids: ['ai-look'] });
     const look = new Preset({ uuid: 'ai-look', name: 'AI look', fixtures: [{ fixtureUuid: 'par' }], steps: [{ uuid: 'ai-look-1' }] });
@@ -428,7 +445,7 @@ describe('EnginePreviewService', () => {
     expect(fake.callsOf('le_set_position')[1]).toEqual([1, 2025000, 2025000, 0]);
   });
 
-  it('leaves a composition the show does not know to the TypeScript engine', () => {
+  it('plays no composition the show does not know', () => {
     timelineService.selectedComposition = undefined;
     timelineService.playState = 'playing';
 
@@ -504,7 +521,7 @@ describe('EnginePreviewService', () => {
     expect(fake.callsOf('le_clear_audio').length).toBe(1);
   });
 
-  it('leaves a project it can not compile to the TypeScript engine', () => {
+  it('plays no project it can not compile, and says why', () => {
     spyOn(console, 'warn');
     fake.compileCode = CompileCode.unreadable;
     fake.message = 'no such profile';
@@ -525,44 +542,99 @@ describe('EnginePreviewService', () => {
     expect(service.unplayable).toBeUndefined();
   });
 
-  it('leaves a show the engine does not take to the TypeScript engine', () => {
+  it('says so where the engine does not take the show', () => {
+    spyOn(console, 'warn');
     fake.refuseShows = true;
 
     expect(service.getChannelValues(0)).toBeUndefined();
+    expect(service.unplayable).toBe('the engine took no show of the project');
   });
 
-  it('hands the preview to the TypeScript engine for good once the engine traps', () => {
+  it('loads a new engine once the engine traps, and gives it up when that one traps as well', () => {
     spyOn(console, 'error');
+    const load = spyOn(service, 'load').and.returnValue(Promise.resolve(undefined));
     service.getChannelValues(0);
     expect(service.playing).toBe(true);
 
     fake.trapping = 'le_render';
     expect(service.getChannelValues(1)).toBeUndefined();
 
-    expect(service.state).toBe('failed');
-    expect(service.playing).toBe(false);
-    expect(console.error).toHaveBeenCalledTimes(1);
+    // the first time: the show forgotten, a new engine asked for
     expect(fake.freed.length).toBe(1);
-
-    // the preview goes on with the TypeScript engine, and the engine is asked no more
-    fake.trapping = undefined;
-    const compiles = fake.compiled.length;
-    expect(service.getChannelValues(2)).toBeUndefined();
-    expect(previewService.getChannelValues(2, previewService.getPresets(2))).toBeDefined();
-    expect(fake.compiled.length).toBe(compiles);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(service.playing).toBe(false);
+    expect(service.state).not.toBe('failed');
     expect(service.getUniverse('u')).toBeUndefined();
+
+    // the new one plays on, until it traps as well
+    const fresh = new FakeEngine();
+    fresh.index = fake.index;
+    fresh.frameValues = fake.frameValues;
+    service.useEngine(fresh.engine);
+    expect(service.getChannelValues(2)).toBeDefined();
+
+    fresh.trapping = 'le_render';
+    expect(service.getChannelValues(3)).toBeUndefined();
+    expect(service.state).toBe('failed');
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(2);
+
+    // and is asked no more
+    fresh.trapping = undefined;
+    const compiles = fresh.compiled.length;
+    expect(service.getChannelValues(4)).toBeUndefined();
+    expect(previewService.getChannelValues(4, previewService.getPresets(4)).size).toBe(0);
+    expect(fresh.compiled.length).toBe(compiles);
   });
 
-  it('hands the preview to the TypeScript engine as well where the universes trap', () => {
+  it('loads a new engine as well where the universes trap', () => {
     spyOn(console, 'error');
+    const load = spyOn(service, 'load').and.returnValue(Promise.resolve(undefined));
     fake.universes = [new Array(512).fill(0)];
     service.getChannelValues(0);
 
     fake.trapping = 'le_universes_ptr';
     expect(service.getUniverse('u')).toBeUndefined();
 
-    expect(service.state).toBe('failed');
+    expect(load).toHaveBeenCalledTimes(1);
     expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for engine.wasm again after it could not be loaded, less and less often', async () => {
+    const fresh = new EnginePreviewService(
+      configService,
+      projectService,
+      fixtureService,
+      presetService,
+      sceneService,
+      timelineService,
+      TestBed.inject(NgZone)
+    );
+    spyOn(console, 'error');
+    let now = 1000;
+    spyOn(performance, 'now').and.callFake(() => now);
+    const fetched = spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response('', { status: 404 })));
+
+    await fresh.load();
+    expect(fresh.state).toBe('missing');
+
+    // not before 5 s
+    now += EnginePreviewService.firstRetryMillis - 1;
+    fresh.getChannelValues(0);
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    now += 1;
+    fresh.getChannelValues(0);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // then 15 s later
+    now += EnginePreviewService.firstRetryMillis;
+    fresh.getChannelValues(0);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    fresh.ngOnDestroy();
   });
 
   it('is ready once engine.wasm is loaded', async () => {
@@ -632,8 +704,11 @@ describe('EnginePreviewService', () => {
       expect(dmxService.getUniverseValues('u', values)[2]).toBe(77);
       // a universe the show hasn't: the faders on it, worked out by the designer
       expect(dmxService.getUniverseValues('w', values)[2]).toBe(0);
-      // values of the TypeScript engine
+      // values of no frame of the engine: the faders only
       expect(dmxService.getUniverseValues('u', new Map())[2]).toBe(0);
+      dmxService.setOverride('w', 2, 40);
+      expect(dmxService.getUniverseValues('w', values)[2]).toBe(40);
+      expect(dmxService.getUniverseValues('w', new Map())[2]).toBe(40);
     });
   });
 });

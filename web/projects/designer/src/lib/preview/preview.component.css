@@ -125,6 +125,11 @@
   pointer-events: none;
 }
 
+.preview-engine-reason {
+  font-family: 'SFMono-Regular', 'SF Mono', Menlo, Consolas, monospace;
+  opacity: 0.8;
+}
+
 .preview-off-title {
   color: var(--sd-text-muted);
 }

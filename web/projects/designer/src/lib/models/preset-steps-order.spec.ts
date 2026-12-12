@@ -1,4 +1,5 @@
 import { Preset } from './preset';
+import { getStepsLoopMillis } from './preset-step';
 import { getStepLengths, getStepsOrderIndices } from './preset-steps-order';
 
 // The order the steps of a preset are played in, pass by pass
@@ -12,6 +13,12 @@ describe('preset-steps-order', () => {
       ...data,
     });
   }
+
+  it('loops a sequence of fewer than two steps over nothing, unless it is told how long', () => {
+    expect(getStepsLoopMillis([], undefined)).toBe(0);
+    expect(getStepsLoopMillis(preset().steps.slice(0, 1), undefined)).toBe(0);
+    expect(getStepsLoopMillis(preset().steps.slice(0, 1), 300)).toBe(300);
+  });
 
   it('knows how long each step lasts, none without steps', () => {
     expect(getStepLengths(preset())).toEqual([100, 100, 100, 100]);

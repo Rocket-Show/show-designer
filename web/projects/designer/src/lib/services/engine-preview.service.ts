@@ -64,6 +64,11 @@ export class EnginePreviewService implements OnDestroy {
   // the events of the user which may change the project
   static readonly editEvents = ['pointerdown', 'pointerup', 'pointermove', 'keydown', 'keyup', 'input', 'change', 'wheel', 'drop', 'click'];
 
+  // engine.wasm which could not be loaded (e.g. the network was down) is asked for again after 5 s, then less often, at
+  // least once a minute
+  static readonly firstRetryMillis = 5000;
+  static readonly lastRetryMillis = 60000;
+
   state: EngineState = 'off';
 
   // why the project can't be played by the engine (it can't be compiled), if it can't
@@ -111,7 +116,14 @@ export class EnginePreviewService implements OnDestroy {
 
   // the scene of the AI looks the stage plays, with its presets: not in the project, it is compiled into the show
   // the preview plays while it is there (see previewAiScene)
-  private aiScene: { scene: Scene; presets: Preset[] };
+  private aiScene: { scene: Scene; presets: Preset[]; startMillis: number };
+
+  // engine.wasm not there: when it is asked for again, and how long the next wait is
+  private retryAtMillis = 0;
+  private retryDelayMillis = EnginePreviewService.firstRetryMillis;
+
+  // how often the engine trapped: once, a new one is loaded; twice, it is given up (see giveUp)
+  private traps = 0;
 
   constructor(
     private configService: ConfigService,
@@ -146,12 +158,15 @@ export class EnginePreviewService implements OnDestroy {
         (engine) => {
           this.engine = engine;
           this.state = 'ready';
+          this.retryDelayMillis = EnginePreviewService.firstRetryMillis;
           return engine;
         },
         (error) => {
           this.loading = undefined;
           this.state = 'missing';
-          console.error('The lighting engine could not be loaded: the preview stays dark', error);
+          this.retryAtMillis = performance.now() + this.retryDelayMillis;
+          this.retryDelayMillis = Math.min(this.retryDelayMillis * 3, EnginePreviewService.lastRetryMillis);
+          console.error('The lighting engine could not be loaded: the preview stays dark until it is', error);
           return undefined;
         }
       );
@@ -173,9 +188,10 @@ export class EnginePreviewService implements OnDestroy {
     return this.state === 'ready';
   }
 
-  // Plays the passed scene of the AI looks with its presets on the stage, outside of the timeline, until endAiScene
-  previewAiScene(scene: Scene, presets: Preset[]) {
-    this.aiScene = { scene, presets };
+  // Plays the passed scene of the AI looks with its presets on the stage, outside of the timeline, until endAiScene: its
+  // steps run from the passed moment on (a sequence of colors chases)
+  previewAiScene(scene: Scene, presets: Preset[], startMillis = 0) {
+    this.aiScene = { scene, presets, startMillis };
     this.changed = true;
   }
 
@@ -213,7 +229,7 @@ export class EnginePreviewService implements OnDestroy {
     // The engine plays what isn't on a timeline at the tempo of the composition selected, else at 120 beats a minute;
     // it knows no tempo of a project. Without a composition selected, the tempo of the project (see
     // Project.beatsPerMinute) is handed to it as a composition of its own, selected, which never plays: like the
-    // TypeScript engine, the preview follows the tempo of the project then.
+    // designer before it, the preview follows the tempo of the project then.
     const compositions = project.compositions || [];
 
     if (!compositions.some((composition) => composition.uuid === project.selectedCompositionUuid)) {
@@ -289,10 +305,7 @@ export class EnginePreviewService implements OnDestroy {
       this.compileMillis = performance.now() - started;
 
       if (this.unplayable !== compiled.message) {
-        console.warn(
-          'The shared lighting engine can not play the project, the preview plays with the TypeScript engine:',
-          compiled.message
-        );
+        console.warn('The lighting engine can not play the project, the stage stays dark:', compiled.message);
       }
 
       this.unplayable = compiled.message || 'code ' + compiled.code;
@@ -302,6 +315,11 @@ export class EnginePreviewService implements OnDestroy {
     this.unplayable = undefined;
     this.show = this.engine.play(compiled.show, compiled.index, 0);
     this.compileMillis = performance.now() - started;
+
+    if (!this.show) {
+      this.unplayable = 'the engine took no show of the project';
+      console.warn('The lighting engine can not play the project:', this.unplayable);
+    }
   }
 
   private forgetShow() {
@@ -354,7 +372,7 @@ export class EnginePreviewService implements OnDestroy {
       // the scene of the AI looks, alone on the stage
       this.playingComposition = -1;
       show.playPreview(false);
-      show.selectPreset(-1, -1);
+      show.selectPreset(-1, -1, this.aiScene.startMillis);
       const scene = index.scenes.indexOf(this.aiScene.scene.uuid);
       show.selectScenes(scene >= 0 ? [scene] : []);
       show.setHolds([]);
@@ -458,6 +476,10 @@ export class EnginePreviewService implements OnDestroy {
   // The values of every channel of every part of the designer at a moment (like PreviewService.getChannelValues),
   // worked out by the engine: undefined if it doesn't play the preview, or can't play what is previewed
   getChannelValues(timeMillis: number, audio?: AudioFrames): Map<CachedFixture, FixtureChannelValue[]> {
+    if (this.state === 'missing' && performance.now() >= this.retryAtMillis) {
+      this.load();
+    }
+
     if (!this.playing) {
       return undefined;
     }
@@ -470,17 +492,29 @@ export class EnginePreviewService implements OnDestroy {
     }
   }
 
-  // An error of the engine (a trap of engine.wasm, an export it lacks): the preview, which calls it in each frame, stays
-  // dark from then on, and says so, rather than stop drawing. An engine which trapped once is no longer trusted.
+  // An error of the engine (a trap of engine.wasm, an export it lacks), in a frame of the preview, which calls it in
+  // each frame and must go on drawing. The memory of an engine which trapped can't be trusted: the first time, a new one is
+  // loaded and plays on; the second time, the stage stays dark and says so until the designer is opened again.
   private giveUp(error: any) {
-    console.error('The lighting engine failed: the preview stays dark until the designer is opened again', error);
-    this.state = 'failed';
+    this.traps++;
 
     try {
       this.forgetShow();
     } catch {
       // (the show of a broken engine is left to the garbage)
       this.show = undefined;
+    }
+
+    this.engine = undefined;
+    this.loading = undefined;
+
+    if (this.traps === 1) {
+      console.error('The lighting engine failed: it is loaded anew', error);
+      this.state = 'off';
+      this.load();
+    } else {
+      console.error('The lighting engine failed again: the preview stays dark until the designer is opened again', error);
+      this.state = 'failed';
     }
   }
 

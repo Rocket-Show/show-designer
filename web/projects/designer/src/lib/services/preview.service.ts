@@ -129,7 +129,7 @@ export class PreviewService implements OnDestroy {
   // from the passed time on (see aiPreview)
   previewAiScene(scene: Scene, presets: Preset[], timeMillis: number) {
     this.aiPreview = { scene, presets, region: new ScenePlaybackRegion({ startMillis: timeMillis, endMillis: Infinity }) };
-    this.enginePreviewService?.previewAiScene(scene, presets);
+    this.enginePreviewService?.previewAiScene(scene, presets, timeMillis);
   }
 
   endAiPreview() {

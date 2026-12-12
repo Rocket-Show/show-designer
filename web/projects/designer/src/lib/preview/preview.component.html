@@ -27,6 +27,10 @@
   <span>{{
     (enginePreviewService.unplayable ? 'designer.preview.engine-unplayable-hint' : 'designer.preview.engine-missing-hint') | translate
   }}</span>
+  @if (enginePreviewService.unplayable) {
+  <!-- what the compiler of the engine says, for the support -->
+  <small class="preview-engine-reason">{{ enginePreviewService.unplayable }}</small>
+  }
 </div>
 } @if (projectService.project) {
 <div class="preview-chrome">

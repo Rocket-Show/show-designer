@@ -3,6 +3,11 @@ import { EffectPixel } from './effect-pixel';
 import { Preset } from './preset';
 
 describe('EffectPixel', () => {
+  it('follows the buses it names, nothing which is no bus', () => {
+    expect(new EffectPixel({ audioBuses: ['Band', 3, null, 'Click'] }).audioBuses).toEqual(['Band', 'Click']);
+    expect(new EffectPixel({ audioBuses: 'Band' }).audioBuses).toEqual([]);
+  });
+
   it('starts as a chase in the shades of the color of the preset, over each fixture on its own', () => {
     const effect = new EffectPixel();
 

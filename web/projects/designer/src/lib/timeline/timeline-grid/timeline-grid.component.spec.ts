@@ -116,6 +116,17 @@ describe('TimelineGridComponent', () => {
     expect(hide).toHaveBeenCalled();
   });
 
+  it('takes a time signature in whole beats', () => {
+    const [, upper, lower] = textInputs();
+    type(upper, '12.5');
+    type(lower, '0');
+
+    button('designer.misc.ok').click();
+
+    expect(composition.timeSignatureUpper).toBe(13);
+    expect(composition.timeSignatureLower).toBe(1);
+  });
+
   // the fields hand out text: kept as such, the offset was added to the bars of the ruler
   // as a string and they were drawn far off
   it('counts the bars of the ruler from the offset typed in', () => {

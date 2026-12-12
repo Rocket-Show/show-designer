@@ -161,12 +161,25 @@ export class DmxService {
   }
 
   // The values sent on each DMX channel of the passed universe for the passed values of the fixtures (see
-  // PreviewService.getChannelValues): the universe the lighting engine worked out in the same frame, 0 where nothing is
-  // sent (and everywhere while the engine plays nothing)
+  // PreviewService.getChannelValues): the universe the lighting engine worked out in the same frame, with the faders
+  // held in it. Where the engine sends nothing (a universe without fixtures, or while it plays nothing), only the faders
+  // held, 0 elsewhere.
   getUniverseValues(universeUuid: string, values: Map<CachedFixture, FixtureChannelValue[]>): number[] {
     const universe = this.enginePreviewService?.playedFrame(values) ? this.enginePreviewService.getUniverse(universeUuid) : undefined;
 
-    return universe || new Array(dmxUniverseSize).fill(0);
+    if (universe) {
+      return universe;
+    }
+
+    const held: number[] = new Array(dmxUniverseSize).fill(0);
+
+    for (const dmxOverride of this.getOverrides()) {
+      if (dmxOverride.universeUuid === universeUuid && dmxOverride.dmxChannel >= 0 && dmxOverride.dmxChannel < dmxUniverseSize) {
+        held[dmxOverride.dmxChannel] = this.clampByte(dmxOverride.value);
+      }
+    }
+
+    return held;
   }
 
   // A value giving the brightness on the passed capability, dimmed by the factor within the range of its capability

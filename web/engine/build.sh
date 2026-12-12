@@ -1,8 +1,8 @@
 #!/bin/sh
-# engine.wasm, the shared lighting engine the preview plays with when the switch of the designer is on (see
+# engine.wasm, the lighting engine the preview and the DMX output of the designer play with (see
 # docs/lighting-engine.md), built from Rocket-Show/lighting-engine (open source, GPL-3.0-or-later) at the revision
-# below. It is not in git and not in the library; the production build of the app serves it. Without it the designer
-# plays with its TypeScript engine, and the specs which need it are skipped.
+# below. It is not in git and not in the library; the production build of the app serves it, and every host of the
+# library has to. Without it the stage of the designer stays dark, and the specs which need it are skipped.
 #
 #   web/engine/build.sh          → web/engine/engine.wasm
 #

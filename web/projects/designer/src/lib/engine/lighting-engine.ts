@@ -351,7 +351,7 @@ export function loadLightingEngine(
     .then((bytes) => WebAssembly.instantiate(bytes, {}))
     .then((module) => {
       // an engine.wasm of another revision than the designer was built for (e.g. one the browser kept) may lack what
-      // the wrapper calls: refused here, the TypeScript engine plays
+      // the wrapper calls: refused here, the preview says it has no engine
       const exports = module.instance.exports as any;
       const missing = missingExports(exports);
 
