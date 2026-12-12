@@ -37,6 +37,10 @@ export interface EngineComparison {
 // the parts of a project which say what the designer previews rather than what the show is: the engine is told them
 // with each frame, so a change of them doesn't compile the project again. The master dimmer is the engine's master
 // dimmer of the host (the compiled show keeps it at full).
+// The uuid of the composition which hands the engine the tempo of the project (see projectJson): no uuid of the designer
+// has a "~" in it
+export const projectTempoCompositionUuid = '~project-tempo';
+
 const previewKeys = [
   'id',
   'shareToken',
@@ -164,6 +168,12 @@ export class EnginePreviewService implements OnDestroy {
     return this.configService.sharedEngine && this.state === 'ready';
   }
 
+  // whether the preview offers to compare the engine playing it with the TypeScript engine (see
+  // ConfigService.engineComparison)
+  get comparable(): boolean {
+    return this.configService.engineComparison && this.playing && !this.unplayable;
+  }
+
   // Compile the project again on the next frame, whatever changed (a change the project's JSON doesn't show)
   invalidate() {
     this.compiledSignature = undefined;
@@ -179,6 +189,27 @@ export class EnginePreviewService implements OnDestroy {
 
     if (!withProfiles) {
       delete copy.fixtureProfiles;
+    }
+
+    // The engine plays what isn't on a timeline at the tempo of the composition selected, else at 120 beats a minute;
+    // it knows no tempo of a project. Without a composition selected, the tempo of the project (see
+    // Project.beatsPerMinute) is handed to it as a composition of its own, selected, which never plays: like the
+    // TypeScript engine, the preview follows the tempo of the project then.
+    const compositions = project.compositions || [];
+
+    if (!compositions.some((composition) => composition.uuid === project.selectedCompositionUuid)) {
+      copy.compositions = [
+        ...compositions,
+        {
+          uuid: projectTempoCompositionUuid,
+          name: '',
+          syncType: 'none',
+          beatsPerMinute: project.beatsPerMinute,
+          timeSignatureUpper: 4,
+          timeSignatureLower: 4,
+        } as any,
+      ];
+      copy.selectedCompositionUuid = projectTempoCompositionUuid;
     }
 
     return JSON.stringify(copy);

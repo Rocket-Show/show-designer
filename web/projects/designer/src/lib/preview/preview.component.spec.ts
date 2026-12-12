@@ -905,6 +905,10 @@ describe('PreviewComponent', () => {
     expect(element('a.preview-engine-button')).toBeNull();
 
     spyOnProperty(enginePreviewService, 'playing').and.returnValue(true);
+    // a tool for the developers of the engine, which the host offers
+    fixture.detectChanges();
+    expect(element('a.preview-engine-button')).toBeNull();
+    TestBed.inject(ConfigService).engineComparison = true;
     let differences = 0;
     const compare = spyOn(enginePreviewService, 'compare').and.callFake((times, typeScript, typeScriptUniverse, audio) => {
       const values = typeScript(times[0]);

@@ -535,6 +535,94 @@ describe('The shared lighting engine in the designer', () => {
     });
   }
 
+  // A par pulsing its dimmer once a beat, in a scene played without a composition: at the tempo of the project
+  function pulsingPar(beatsPerMinute: number): Project {
+    return new Project({
+      version: 11,
+      beatsPerMinute,
+      fixtureProfiles: [{ ...JSON.parse(JSON.stringify(profiles['test/rgb-par'])), uuid: 'test/rgb-par' }],
+      fixtures: [{ uuid: 'par', name: 'Par', profileUuid: 'test/rgb-par', modeShortName: '6ch', dmxUniverseUuid: 'u', dmxFirstChannel: 0 }],
+      presetFixtures: [{ fixtureUuid: 'par' }],
+      universes: [{ uuid: 'u', name: 'U' }],
+      presets: [
+        {
+          uuid: 'pulse',
+          name: 'Pulse',
+          fixtures: [{ fixtureUuid: 'par' }],
+          steps: [{ uuid: 'pulse-1', fixtureCapabilityValues: [{ type: 'ColorIntensity', color: 'Red', valuePercentage: 1 }] }],
+          effects: [
+            {
+              type: 'curve',
+              uuid: 'beat',
+              capabilities: [{ type: 'Intensity' }],
+              channels: [],
+              curveType: 'sine',
+              lengthMode: 'beats',
+              lengthMillis: 500,
+              lengthBeats: 1,
+              phaseMillis: 0,
+              phaseBeats: 0,
+              amplitude: 1,
+              position: 0.5,
+              dutyCycle: 0.5,
+              runMode: 'infinite',
+              endMode: 'base',
+              phasingMode: 'millis',
+              phasingMillis: 0,
+              visible: true,
+            },
+          ],
+        },
+      ],
+      scenes: [{ uuid: 'scene', name: 'Scene', presetUuids: ['pulse'] }],
+      compositions: [],
+    });
+  }
+
+  it('plays the scenes without a composition at the tempo of the project, like the TypeScript engine', () => {
+    if (!engine) {
+      pending('engine.wasm is not built (web/engine/build.sh)');
+      return;
+    }
+
+    const times = [0, 125, 250, 375, 500, 625, 750, 1000, 1250, 1500];
+    const dimmerAt = (beatsPerMinute: number): number[] => {
+      const s = services(engine);
+      const project = pulsingPar(beatsPerMinute);
+      setUp(s, project, { mode: 'scenes', scenes: ['scene'] }, undefined, []);
+
+      // the engine plays it (the TypeScript engine would take over where it can't)
+      expect(
+        s.engineService.compare(
+          times,
+          (timeMillis) => s.previewService.getTypeScriptChannelValues(timeMillis, s.previewService.getPresets(timeMillis)),
+          (universeUuid, values) => s.dmxService.getTypeScriptUniverseValues(universeUuid, values),
+          () => s.previewService.getEngineAudioFrames()
+        ).differences
+      ).toEqual([]);
+      expect(s.engineService.playing).toBe(true);
+
+      return times.map((timeMillis) => {
+        const values = s.previewService.getChannelValues(timeMillis, s.previewService.getPresets(timeMillis));
+        const par = s.fixtureService.cachedFixtures.find((cachedFixture) => cachedFixture.fixture.uuid === 'par');
+        return values.get(par).find((value) => value.channelName === 'Dimmer')?.value;
+      });
+    };
+
+    // a beat lasts a second at 60, half of one at 120: the pulse at 60 is half as fast
+    const slow = dimmerAt(60);
+    const fast = dimmerAt(120);
+    expect(slow).not.toEqual(fast);
+
+    for (const time of times) {
+      const twice = times.indexOf(time * 2);
+
+      if (twice >= 0) {
+        expect(slow[twice]).toBe(fast[times.indexOf(time)], time + ' ms at 120, ' + time * 2 + ' ms at 60');
+      }
+    }
+  });
+
   it('compiles the rig of 60 moving heads within the budget of a frame', async () => {
     if (!engine) {
       pending('engine.wasm is not built (web/engine/build.sh)');
