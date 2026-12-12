@@ -33,7 +33,7 @@ import {
 } from '../models/capability-position';
 import { getMaintenanceCapability, MaintenanceAction } from '../models/maintenance';
 import { getProgramChannelValue } from '../models/program';
-import { getPanTiltChannelValue, isPanTilt, PanTiltContext } from '../models/pan-tilt';
+import { getPanTiltChannelValue, isPanTilt } from '../models/pan-tilt';
 import { getFixtureCapabilityValues } from '../models/subtractive-color';
 import { countModelSpecificValues } from '../models/model-specific';
 
@@ -304,13 +304,6 @@ export class PresetService {
     return cache.ordered || (cache.ordered = this.orderPresetFixtures(preset));
   }
 
-  // the place of each fixture (or pixel) of a preset in its chase (see countPresetFixtureIndices)
-  getPresetFixtureIndices(preset: Preset): Map<string, number> {
-    const cache = this.chaseCacheOf(preset);
-
-    return cache.indices || (cache.indices = this.countPresetFixtureIndices(preset));
-  }
-
   // the place of each fixture of a preset in its chase by whole fixtures (see countPresetWholeFixtureChase)
   getPresetWholeFixtureChase(preset: Preset): { indices: Map<string, number>; count: number } {
     const cache = this.chaseCacheOf(preset);
@@ -339,11 +332,6 @@ export class PresetService {
     );
   }
 
-  // a fixture or one of its pixels, as getPresetFixtureIndices() keys them
-  getPresetFixtureKey(fixtureUuid: string, pixelKey: string): string {
-    return fixtureUuid + '\u0000' + (pixelKey || '');
-  }
-
   // fixtures sharing a DMX universe, address and pixel key are the same lamp
   private getLampKey(presetFixture: PresetFixture): string {
     const fixture = this.fixtureService.getFixtureByUuid(presetFixture.fixtureUuid);
@@ -353,30 +341,6 @@ export class PresetService {
     }
 
     return `${fixture.dmxUniverseUuid}\u0000${fixture.dmxFirstChannel}\u0000${presetFixture.pixelKey || ''}`;
-  }
-
-  // the place of each fixture (or pixel) of a preset in its chase, by getPresetFixtureKey(). The
-  // fixtures of the same lamp take one step only, a fixture listed more than once chases at its
-  // first place.
-  private countPresetFixtureIndices(preset: Preset): Map<string, number> {
-    const indices = new Map<string, number>();
-    const countedLamps = new Set<string>();
-
-    for (const presetFixture of this.getOrderedPresetFixtures(preset)) {
-      const key = this.getPresetFixtureKey(presetFixture.fixtureUuid, presetFixture.pixelKey);
-
-      if (!indices.has(key)) {
-        indices.set(key, countedLamps.size);
-      }
-
-      const lampKey = this.getLampKey(presetFixture);
-
-      if (lampKey !== undefined) {
-        countedLamps.add(lampKey);
-      }
-    }
-
-    return indices;
   }
 
   // The place of each fixture of a preset in its chase by fixture uuid, a fixture with all of its pixels taking one step,
@@ -1139,22 +1103,6 @@ export class PresetService {
       capabilityValue.shutterEffect,
       capabilityValue.wheel
     );
-  }
-
-  // the value a pan or tilt value points a fixture of the passed profile at with a channel, or undefined, if the channel
-  // doesn't turn it on that axis (see pan-tilt). The context places the fixture within its preset and on the stage.
-  getPanTiltChannelValue(
-    capabilityValue: FixtureCapabilityValue,
-    channel: CachedFixtureChannel,
-    profileUuid: string,
-    preset: Preset,
-    context: PanTiltContext
-  ): number {
-    if (capabilityValue.profileUuid && capabilityValue.profileUuid !== profileUuid) {
-      return undefined;
-    }
-
-    return getPanTiltChannelValue(capabilityValue, channel, preset.mirrorsCapability(capabilityValue.type), context);
   }
 
   // the value a channel is driven to by the capability values of a preset, or undefined, if no

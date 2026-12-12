@@ -1,8 +1,10 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { Injectable, NgZone, OnDestroy } from '@angular/core';
 import { CachedFixture } from '../models/cached-fixture';
 import { FixtureChannelValue } from '../models/fixture-channel-value';
 import { AudioFrames } from '../models/pixel-audio';
+import { Preset } from '../models/preset';
 import { Project } from '../models/project';
+import { Scene } from '../models/scene';
 import { CompileCode, EngineShow, LightingEngine, loadLightingEngine } from '../engine/lighting-engine';
 import { ConfigService } from './config.service';
 import { FixtureService } from './fixture.service';
@@ -11,29 +13,10 @@ import { ProjectService } from './project.service';
 import { SceneService } from './scene.service';
 import { TimelineService } from './timeline.service';
 
-// how the engine stands: not asked for, being loaded, ready, or not to be had (engine.wasm is not there)
-// failed: the engine threw while it played (see giveUp), the TypeScript engine plays from then on
+// How the engine stands: not loaded yet, being loaded, ready, not to be had (engine.wasm is not there, or the browser
+// can't run it), or failed (it threw while it played, see giveUp). Only a ready engine plays the preview: the designer
+// has no other engine.
 export type EngineState = 'off' | 'loading' | 'ready' | 'missing' | 'failed';
-
-// A difference between the two engines: where, and the value each of them came to (undefined: none)
-export interface EngineDifference {
-  timeMillis: number;
-  // the fixture (with its pixel) and the channel, or the universe and the DMX channel (from 1)
-  place: string;
-  typeScript: number;
-  engine: number;
-}
-
-// what a comparison of the two engines came to
-export interface EngineComparison {
-  frames: number;
-  values: number;
-  // the differences beyond 1 (of the unit of the channel), the largest first, at most maxDifferences
-  differences: EngineDifference[];
-  differenceCount: number;
-  // the largest difference within the values both have
-  largest: number;
-}
 
 // the parts of a project which say what the designer previews rather than what the show is: the engine is told them
 // with each frame, so a change of them doesn't compile the project again. The master dimmer is the engine's master
@@ -64,17 +47,22 @@ const previewKeys = [
 const audioHistoryFrames = 300;
 const audioFrameMillis = 20;
 
-// The preview played by the shared lighting engine (engine.wasm, see docs/lighting-engine.md) instead of the
-// TypeScript engine of PreviewService, behind the switch ConfigService.sharedEngine. The project is compiled again
-// whenever it changes, on the frame after the change; each frame tells the engine what the designer previews (the
-// timeline playing, the preset being edited, the selected scenes, the identified fixtures, the faders) and reads the
-// values of every channel of every part, for the 3D preview, and the universes, for the DMX channels.
+// The preview and the DMX output, played by the shared lighting engine (engine.wasm, see docs/lighting-engine.md), the
+// only engine of the designer. The project is compiled again whenever it changes, on the frame after the change; each
+// frame tells the engine what the designer previews (the timeline playing, the preset being edited, the selected scenes,
+// a scene of the AI looks, the identified fixtures, the faders) and reads the values of every channel of every part, for
+// the 3D preview, and the universes, for the DMX channels.
 @Injectable({
   providedIn: 'root',
 })
 export class EnginePreviewService implements OnDestroy {
-  // the most differences a comparison keeps
-  static maxDifferences = 50;
+  // How often the project is looked at again (serialized and compared with the one compiled) while nothing announced a
+  // change: an edit which doesn't come from the user's hand (an answer of the server, the tempo of an audio file) reaches
+  // the preview within this. An edit of the user's is looked at on the next frame (see changed).
+  static readonly lookAgainMillis = 500;
+
+  // the events of the user which may change the project
+  static readonly editEvents = ['pointerdown', 'pointerup', 'pointermove', 'keydown', 'keyup', 'input', 'change', 'wheel', 'drop', 'click'];
 
   state: EngineState = 'off';
 
@@ -109,29 +97,45 @@ export class EnginePreviewService implements OnDestroy {
   // the values the last frame came to, see playsFrame
   private lastValues: Map<CachedFixture, FixtureChannelValue[]>;
 
+  // Whether the project may have changed since it was looked at last (the user did something), and when it was looked
+  // at last. The project is changed in place by the editors, which announce few of their changes: rather than serialize
+  // it in every frame, it is looked at after the user did something, and every lookAgainMillis.
+  private changed = true;
+  private lookedAtMillis = -Infinity;
+  private editListener = (event: Event) => {
+    // a pointer moving without a button pressed changes nothing
+    if (event.type !== 'pointermove' || (event as PointerEvent).buttons) {
+      this.changed = true;
+    }
+  };
+
+  // the scene of the AI looks the stage plays, with its presets: not in the project, it is compiled into the show
+  // the preview plays while it is there (see previewAiScene)
+  private aiScene: { scene: Scene; presets: Preset[] };
+
   constructor(
     private configService: ConfigService,
     private projectService: ProjectService,
     private fixtureService: FixtureService,
     private presetService: PresetService,
     private sceneService: SceneService,
-    private timelineService: TimelineService
-  ) {}
+    private timelineService: TimelineService,
+    private ngZone: NgZone
+  ) {
+    if (typeof document !== 'undefined') {
+      // (outside of Angular: an event alone doesn't need a round of change detection)
+      this.ngZone.runOutsideAngular(() => {
+        for (const type of EnginePreviewService.editEvents) {
+          document.addEventListener(type, this.editListener, { capture: true, passive: true });
+        }
+      });
+    }
+
+    this.projectService.projectChanged.subscribe(() => (this.changed = true));
+  }
 
   private get project(): Project {
     return this.projectService.project;
-  }
-
-  // Turn the switch on or off. On, engine.wasm is loaded the first time; the TypeScript engine plays until it is
-  // there, and on if it isn't.
-  setOn(on: boolean) {
-    this.configService.sharedEngine = on;
-
-    if (on) {
-      this.load();
-    } else {
-      this.forgetShow();
-    }
   }
 
   // engine.wasm, loaded once (again after it could not be)
@@ -147,7 +151,7 @@ export class EnginePreviewService implements OnDestroy {
         (error) => {
           this.loading = undefined;
           this.state = 'missing';
-          console.warn('The shared lighting engine is not there, the preview plays with the TypeScript engine', error);
+          console.error('The lighting engine could not be loaded: the preview stays dark', error);
           return undefined;
         }
       );
@@ -164,20 +168,28 @@ export class EnginePreviewService implements OnDestroy {
     this.state = 'ready';
   }
 
-  // does the engine play the preview (the switch on, and engine.wasm there)?
+  // does the engine play the preview (engine.wasm loaded, and nothing failed)?
   get playing(): boolean {
-    return this.configService.sharedEngine && this.state === 'ready';
+    return this.state === 'ready';
   }
 
-  // whether the preview offers to compare the engine playing it with the TypeScript engine (see
-  // ConfigService.engineComparison)
-  get comparable(): boolean {
-    return this.configService.engineComparison && this.playing && !this.unplayable;
+  // Plays the passed scene of the AI looks with its presets on the stage, outside of the timeline, until endAiScene
+  previewAiScene(scene: Scene, presets: Preset[]) {
+    this.aiScene = { scene, presets };
+    this.changed = true;
+  }
+
+  endAiScene() {
+    if (this.aiScene) {
+      this.aiScene = undefined;
+      this.changed = true;
+    }
   }
 
   // Compile the project again on the next frame, whatever changed (a change the project's JSON doesn't show)
   invalidate() {
     this.compiledSignature = undefined;
+    this.changed = true;
   }
 
   // the JSON the project is compiled from: without the parts of the preview
@@ -190,6 +202,12 @@ export class EnginePreviewService implements OnDestroy {
 
     if (!withProfiles) {
       delete copy.fixtureProfiles;
+    }
+
+    // the scene of the AI looks the stage plays, with its presets, as if they were the project's
+    if (this.aiScene) {
+      copy.presets = [...(project.presets || []), ...this.aiScene.presets];
+      copy.scenes = [...(project.scenes || []), this.aiScene.scene];
     }
 
     // The engine plays what isn't on a timeline at the tempo of the composition selected, else at 120 beats a minute;
@@ -225,17 +243,29 @@ export class EnginePreviewService implements OnDestroy {
       return undefined;
     }
 
-    // (the profiles weigh the most and change the least: they are looked at by their list)
+    // (the profiles weigh the most and change the least: they are looked at by their list, in every frame)
     const profiles = project.fixtureProfiles || [];
-    const signature = this.projectJson(project, false);
+    const now = performance.now();
 
     if (
       project !== this.compiledProject ||
-      signature !== this.compiledSignature ||
       profiles !== this.compiledProfiles ||
-      profiles.length !== this.compiledProfileCount
+      profiles.length !== this.compiledProfileCount ||
+      this.changed ||
+      now - this.lookedAtMillis >= EnginePreviewService.lookAgainMillis
     ) {
-      this.compile(project, signature, profiles);
+      this.changed = false;
+      this.lookedAtMillis = now;
+      const signature = this.projectJson(project, false);
+
+      if (
+        project !== this.compiledProject ||
+        signature !== this.compiledSignature ||
+        profiles !== this.compiledProfiles ||
+        profiles.length !== this.compiledProfileCount
+      ) {
+        this.compile(project, signature, profiles);
+      }
     }
 
     if (this.show && this.partsOf !== this.fixtureService.cachedFixtures) {
@@ -320,7 +350,15 @@ export class EnginePreviewService implements OnDestroy {
     const project = this.project;
     const index = show.index;
 
-    if (this.timelineService.playState === 'playing') {
+    if (this.aiScene && this.timelineService.playState !== 'playing') {
+      // the scene of the AI looks, alone on the stage
+      this.playingComposition = -1;
+      show.playPreview(false);
+      show.selectPreset(-1, -1);
+      const scene = index.scenes.indexOf(this.aiScene.scene.uuid);
+      show.selectScenes(scene >= 0 ? [scene] : []);
+      show.setHolds([]);
+    } else if (this.timelineService.playState === 'playing') {
       const composition = this.timelineService.selectedComposition;
       const number = composition ? index.compositions.findIndex((candidate) => candidate.uuid === composition.uuid) : -1;
 
@@ -432,10 +470,10 @@ export class EnginePreviewService implements OnDestroy {
     }
   }
 
-  // An error of the engine (a trap of engine.wasm, an export it lacks): the preview, which calls it in each frame, goes on
-  // with the TypeScript engine, for good. An engine which trapped once is no longer trusted with the preview.
+  // An error of the engine (a trap of engine.wasm, an export it lacks): the preview, which calls it in each frame, stays
+  // dark from then on, and says so, rather than stop drawing. An engine which trapped once is no longer trusted.
   private giveUp(error: any) {
-    console.error('The shared lighting engine failed, the preview plays with the TypeScript engine from now on', error);
+    console.error('The lighting engine failed: the preview stays dark until the designer is opened again', error);
     this.state = 'failed';
 
     try {
@@ -508,103 +546,13 @@ export class EnginePreviewService implements OnDestroy {
     }
   }
 
-  // Compare the engine with the TypeScript engine at the passed moments: the values of every channel of every part,
-  // and the universes they send. A value which only one of them has, or which differs by more than 1, is a
-  // difference.
-  compare(
-    timesMillis: number[],
-    typeScript: (timeMillis: number) => Map<CachedFixture, FixtureChannelValue[]>,
-    typeScriptUniverse: (universeUuid: string, values: Map<CachedFixture, FixtureChannelValue[]>) => number[],
-    audio?: (timeMillis: number) => AudioFrames
-  ): EngineComparison {
-    const comparison: EngineComparison = { frames: 0, values: 0, differences: [], differenceCount: 0, largest: 0 };
-
-    const differ = (timeMillis: number, place: string, typeScriptValue: number, engineValue: number) => {
-      comparison.values++;
-
-      if (typeScriptValue === undefined && engineValue === undefined) {
-        return;
-      }
-
-      const difference = typeScriptValue === undefined || engineValue === undefined ? Infinity : Math.abs(typeScriptValue - engineValue);
-
-      if (difference !== Infinity) {
-        comparison.largest = Math.max(comparison.largest, difference);
-      }
-
-      if (difference > 1) {
-        comparison.differenceCount++;
-        comparison.differences.push({ timeMillis, place, typeScript: typeScriptValue, engine: engineValue });
-      }
-    };
-
-    for (const timeMillis of timesMillis) {
-      const engineValues = this.getChannelValues(timeMillis, audio ? audio(timeMillis) : undefined);
-
-      if (!engineValues) {
-        break;
-      }
-
-      const engineUniverses = new Map<string, number[]>();
-
-      for (const universeUuid of this.show.index.universes) {
-        engineUniverses.set(universeUuid, this.getUniverse(universeUuid));
-      }
-
-      const typeScriptValues = typeScript(timeMillis);
-      comparison.frames++;
-
-      typeScriptValues.forEach((values, cachedFixture) => {
-        const place =
-          (cachedFixture.fixture.name || cachedFixture.fixture.uuid) + (cachedFixture.pixel ? ' / ' + cachedFixture.pixel.key : '');
-        const engineByName = new Map<string, number>();
-
-        for (const value of engineValues.get(cachedFixture) || []) {
-          engineByName.set(value.channelName, value.value);
-        }
-
-        const typeScriptByName = new Map<string, number>();
-
-        for (const value of values) {
-          if (!typeScriptByName.has(value.channelName)) {
-            typeScriptByName.set(value.channelName, value.value);
-          }
-        }
-
-        typeScriptByName.forEach((value, name) => differ(timeMillis, place + ': ' + name, value, engineByName.get(name)));
-        engineByName.forEach((value, name) => {
-          if (!typeScriptByName.has(name)) {
-            differ(timeMillis, place + ': ' + name, undefined, value);
-          }
-        });
-      });
-
-      engineUniverses.forEach((engineUniverse, universeUuid) => {
-        const typeScriptValues512 = typeScriptUniverse(universeUuid || undefined, typeScriptValues);
-
-        for (let channel = 0; channel < 512; channel++) {
-          differ(
-            timeMillis,
-            'universe ' + (universeUuid || '-') + ' / DMX ' + (channel + 1),
-            typeScriptValues512[channel],
-            engineUniverse ? engineUniverse[channel] : 0
-          );
-        }
-      });
-    }
-
-    comparison.differences.sort((a, b) => this.size(b) - this.size(a));
-    comparison.differences = comparison.differences.slice(0, EnginePreviewService.maxDifferences);
-    return comparison;
-  }
-
-  private size(difference: EngineDifference): number {
-    return difference.typeScript === undefined || difference.engine === undefined
-      ? Number.MAX_VALUE
-      : Math.abs(difference.typeScript - difference.engine);
-  }
-
   ngOnDestroy() {
     this.forgetShow();
+
+    if (typeof document !== 'undefined') {
+      for (const type of EnginePreviewService.editEvents) {
+        document.removeEventListener(type, this.editListener, { capture: true });
+      }
+    }
   }
 }

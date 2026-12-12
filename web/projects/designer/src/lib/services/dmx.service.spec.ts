@@ -41,6 +41,22 @@ describe('DmxService', () => {
           modes: [{ name: '5-channel', shortName: '5ch', channels: ['Pan', 'Pan fine', 'Tilt', 'Tilt fine', 'Dimmer'] }],
         },
         {
+          // a dimmer which does nothing at the bottom, dims in between and is at full at the top
+          uuid: 'wash',
+          name: 'Wash',
+          availableChannels: {
+            Dimmer: {
+              capabilities: [
+                { dmxRange: [0, 9], type: 'NoFunction' },
+                { dmxRange: [10, 200], type: 'Intensity', brightnessStart: '0%', brightnessEnd: '100%' },
+                { dmxRange: [201, 255], type: 'Intensity', brightness: '100%' },
+              ],
+            },
+            Red: { capability: { type: 'ColorIntensity', color: 'Red' } },
+          },
+          modes: [{ name: '2-channel', shortName: '2ch', channels: ['Dimmer', 'Red'] }],
+        },
+        {
           uuid: 'bar',
           name: 'Bar',
           availableChannels: { Dimmer: { capability: { type: 'Intensity' } } },
@@ -62,6 +78,7 @@ describe('DmxService', () => {
         { uuid: 'par-1', name: 'Par 1', profileUuid: 'par', modeShortName: '6ch', dmxUniverseUuid: 'front', dmxFirstChannel: 0 },
         { uuid: 'head', name: 'Head', profileUuid: 'head', modeShortName: '5ch', dmxUniverseUuid: 'front', dmxFirstChannel: 10 },
         { uuid: 'bar', name: 'Bar', profileUuid: 'bar', modeShortName: '3ch', dmxUniverseUuid: 'front', dmxFirstChannel: 20 },
+        { uuid: 'wash', name: 'Wash', profileUuid: 'wash', modeShortName: '2ch', dmxUniverseUuid: 'side', dmxFirstChannel: 0 },
       ],
     });
 
@@ -112,45 +129,58 @@ describe('DmxService', () => {
     expect(service.getPatch('back').every((outputs) => outputs.length === 0)).toBe(true);
   });
 
-  it('sends the values split into the bytes of their fine channels', () => {
-    const values = new Map<CachedFixture, FixtureChannelValue[]>([
-      [cachedFixture('par-1'), [value('Dimmer', 255), value('Red', 128)]],
-      [cachedFixture('head'), [value('Pan', 32767.5), value('Tilt', 258)]],
-    ]);
-
-    const universe = service.getUniverseValues('front', values);
-
-    expect(universe.length).toBe(512);
-    expect(universe.slice(0, 6)).toEqual([255, 128, 0, 0, 0, 0]);
-    expect(universe.slice(10, 14)).toEqual([127, 255, 1, 2]);
-    expect(service.getUniverseValues('back', values).every((byte) => byte === 0)).toBe(true);
-  });
-
-  it('dims the brightness by the master dimmer, and nothing else', () => {
-    project.masterDimmerValue = 0.5;
-    const values = new Map<CachedFixture, FixtureChannelValue[]>([[cachedFixture('par-1'), [value('Dimmer', 255), value('Red', 255)]]]);
-
-    expect(service.getUniverseValues('front', values).slice(0, 2)).toEqual([127, 255]);
-  });
-
-  it('holds a channel at the value of its fader, over what the presets put on it and after the master dimmer', () => {
-    project.masterDimmerValue = 0.5;
-    const values = new Map<CachedFixture, FixtureChannelValue[]>([[cachedFixture('par-1'), [value('Dimmer', 255)]]]);
-
+  it('holds a channel at the value of its fader, a whole byte', () => {
     service.setOverride('front', 0, 200);
     service.setOverride('front', 99, 300.4);
     service.setOverride('back', 1, 5);
 
-    const universe = service.getUniverseValues('front', values);
-    expect(universe[0]).toBe(200);
-    expect(universe[99]).toBe(255);
+    expect(project.dmxOverrides).toEqual([
+      { universeUuid: 'front', dmxChannel: 0, value: 200 },
+      { universeUuid: 'front', dmxChannel: 99, value: 255 },
+      { universeUuid: 'back', dmxChannel: 1, value: 5 },
+    ]);
     expect(previews).toBe(3);
-    expect(project.dmxOverrides.length).toBe(3);
 
     // moving a held fader again holds it at the new value
     service.setOverride('front', 0, 10);
-    expect(service.getUniverseValues('front', values)[0]).toBe(10);
+    expect(service.getOverride('front', 0).value).toBe(10);
     expect(project.dmxOverrides.length).toBe(3);
+  });
+
+  it('shows a fixture with a fader held like Rocket Show sends it: the fader past the master dimmer', () => {
+    const head = cachedFixture('head');
+    const par = cachedFixture('par-1');
+
+    // the dimmer of the head held at full, the master dimmer at half
+    service.setOverride('front', 14, 255);
+    const head1 = service.getPreviewValues(head, [value('Dimmer', 0)], 0.5);
+    expect(head1.masterDimmer).toBe(1);
+    expect(head1.values.find((candidate) => candidate.channelName === 'Dimmer').value).toBe(255);
+
+    // the red of the par held: its dimmer dimmed by the master dimmer like on the stage, the red as it is held
+    service.setOverride('front', 1, 200);
+    const par1 = service.getPreviewValues(par, [value('Dimmer', 255), value('Red', 10)], 0.5);
+    expect(par1.masterDimmer).toBe(1);
+    expect(par1.values.find((candidate) => candidate.channelName === 'Dimmer').value).toBe(127.5);
+    expect(par1.values.find((candidate) => candidate.channelName === 'Red').value).toBe(200);
+  });
+
+  it('dims a held fixture by the master dimmer within the range of its brightness only', () => {
+    const wash = cachedFixture('wash');
+    service.setOverride('side', 1, 50);
+
+    const dim = (dimmer: number, masterDimmer = 0.5) =>
+      service
+        .getPreviewValues(wash, [value('Dimmer', dimmer), value('Red', 10)], masterDimmer)
+        .values.find((candidate) => candidate.channelName === 'Dimmer').value;
+
+    // dimming: halfway between the start of the range and the brightness
+    expect(dim(200)).toBeCloseTo(105, 9);
+    // doing nothing, or one brightness only: not dimmed
+    expect(dim(5)).toBe(5);
+    expect(dim(230)).toBe(230);
+    // the master dimmer at full
+    expect(dim(200, 1)).toBe(200);
   });
 
   it('lets go of a fader, of the faders of a universe and of all of them', () => {
@@ -187,28 +217,6 @@ describe('DmxService', () => {
     expect(byName('Tilt')).toBe(256);
     // the values passed in stay as they are
     expect(values[0].value).toBe(32767.5);
-  });
-
-  it('shows a fixture with a fader held like Rocket Show sends it: the fader past the master dimmer', () => {
-    const head = cachedFixture('head');
-    const par = cachedFixture('par-1');
-
-    // the dimmer of the head held at full, the master dimmer at half
-    service.setOverride('front', 14, 255);
-    const head1 = service.getPreviewValues(head, [value('Dimmer', 0)], 0.5);
-    expect(head1.masterDimmer).toBe(1);
-    expect(head1.values.find((candidate) => candidate.channelName === 'Dimmer').value).toBe(255);
-
-    // the red of the par held: its dimmer dimmed by the master dimmer like on the stage, the red as it is held
-    service.setOverride('front', 1, 200);
-    const par1 = service.getPreviewValues(par, [value('Dimmer', 255), value('Red', 10)], 0.5);
-    expect(par1.masterDimmer).toBe(1);
-    expect(par1.values.find((candidate) => candidate.channelName === 'Dimmer').value).toBe(127.5);
-    expect(par1.values.find((candidate) => candidate.channelName === 'Red').value).toBe(200);
-
-    // what the preview shows is what is sent
-    project.masterDimmerValue = 0.5;
-    expect(service.getUniverseValues('front', new Map([[par, [value('Dimmer', 255), value('Red', 10)]]])).slice(0, 2)).toEqual([127, 200]);
   });
 
   it('forgets the faders with the next project', () => {

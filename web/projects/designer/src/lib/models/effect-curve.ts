@@ -2,9 +2,7 @@ import { cycleSine } from './cycle-sine';
 import { Effect } from './effect';
 import { EffectCurveProfileChannels } from './effect-curve-profile-channel';
 import { getFanFactor } from './fan';
-import { FixtureCapability, FixtureCapabilityType } from './fixture-capability';
-import { FixtureCapabilityValue } from './fixture-capability-value';
-import { defaultPanRangeDegrees, defaultTiltRangeDegrees } from './pan-tilt';
+import { FixtureCapability } from './fixture-capability';
 
 export class EffectCurve extends Effect {
   // a cycle border is never hit exactly when the curve is sampled, so the value held
@@ -135,24 +133,6 @@ export class EffectCurve extends Effect {
     // curves used to swing as far on all the fixtures, and to move the heads over a share of their ranges
     this.fanMode = data.fanMode || 'none';
     this.panTiltInDegrees = data.panTiltInDegrees === true;
-  }
-
-  // The value of a step a curve on the passed capability plays at the passed value of the curve (see
-  // getCapabilityChannelValue of the preview): a percentage, the pan and the tilt in degrees around the middle of what
-  // the heads reach (see panTiltInDegrees)
-  public getCapabilityValue(capability: FixtureCapability, value: number): FixtureCapabilityValue {
-    const capabilityValue = new FixtureCapabilityValue();
-    capabilityValue.type = capability.type;
-    capabilityValue.color = capability.color;
-
-    if (this.panTiltInDegrees && (capability.type === FixtureCapabilityType.Pan || capability.type === FixtureCapabilityType.Tilt)) {
-      capabilityValue.valueDegrees =
-        (value - 0.5) * (capability.type === FixtureCapabilityType.Pan ? defaultPanRangeDegrees : defaultTiltRangeDegrees);
-    } else {
-      capabilityValue.valuePercentage = value;
-    }
-
-    return capabilityValue;
   }
 
   // whether the curve swings as far as the place of each fixture in the fan says

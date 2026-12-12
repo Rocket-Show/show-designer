@@ -85,6 +85,10 @@ describe('DmxChannelsComponent', () => {
     const previewService = TestBed.inject(PreviewService);
     spyOn(previewService, 'getPresets').and.returnValue([]);
     spyOn(previewService, 'getChannelValues').and.callFake(() => channelValues);
+    // what the lighting engine sends for them: the dimmer of the par (channel 1) at full
+    const universe = new Array(512).fill(0);
+    universe[0] = 255;
+    spyOn(TestBed.inject(DmxService), 'getUniverseValues').and.returnValue(universe);
 
     fixture = TestBed.createComponent(DmxChannelsComponent);
     element = fixture.nativeElement;

@@ -11,6 +11,12 @@ have to come to the very same numbers, compared exactly.
 The expected values are recorded from the designer. A case shows that both engines agree, not that what they do is
 right: what a case means is checked by the specs of the designer and the tests of Rocket Show.
 
+The designer plays the preview with the lighting engine (`engine.wasm`, see `docs/lighting-engine.md`) since 12
+December 2026: the kinds the engine works out (`channelValues`, `presetIntensity`, `presetSteps`) are no longer computed
+nor recorded by the designer. Their files stay here, as they were last recorded: `src/lib/engine-conformance.spec.ts`
+plays the `channelValues` cases with `engine.wasm` within ±1, and the engine's repository (`Rocket-Show/lighting-engine`)
+owns them from now on.
+
 ## The cases
 
 Each file of `cases` holds the cases of one kind, one case per line: its `name`, its `input` and what the designer

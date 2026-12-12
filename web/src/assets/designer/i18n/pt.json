@@ -151,9 +151,10 @@
       "hidden-hint": "O palco não é renderizado enquanto a pré-visualização estiver oculta.",
       "glow-off": "Desativar o brilho das luzes para poupar desempenho",
       "glow-on": "Ativar o brilho das luzes",
-      "engine-compare": "Comparar o motor partilhado que reproduz a pré-visualização com o motor TypeScript",
-      "engine-same": "O motor partilhado e o motor TypeScript coincidem com uma diferença máxima de 1: {{values}} valores em {{frames}} quadros",
-      "engine-differs": "{{count}} de {{values}} valores diferem mais de 1 entre o motor partilhado e o motor TypeScript (ver a consola)",
+      "engine-missing": "Não foi possível carregar o motor de iluminação",
+      "engine-missing-hint": "O palco fica às escuras: este navegador não o consegue executar, ou não foi possível descarregá-lo. Recarregue a página ou atualize o navegador.",
+      "engine-unplayable": "A pré-visualização não consegue reproduzir este projeto",
+      "engine-unplayable-hint": "O palco fica às escuras. Por favor contacte o nosso suporte através do menu Ajuda.",
       "ai": "Pré-visualização da IA",
       "ai-not-added": "Ainda não está no seu projeto"
     },

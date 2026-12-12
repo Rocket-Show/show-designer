@@ -14,7 +14,7 @@ export { FanStop } from './fan-stop';
 // how the fixtures of a preset are put in the order of a fan: in the order of the preset, or by where they are on the
 // stage (their pixels each on its own), from the left to the right, from the front to the back or from the bottom to
 // the top
-export type FanOrder = 'preset' | 'left-right' | 'front-back' | 'bottom-top';
+type FanOrder = 'preset' | 'left-right' | 'front-back' | 'bottom-top';
 export const fanOrders: FanOrder[] = ['preset', 'left-right', 'front-back', 'bottom-top'];
 
 // how a fan spreads a value over the fixtures: from the first to the last one ('linear'), or from the middle out to
@@ -51,28 +51,6 @@ export function getFanPlace(context: FanContext): number {
   }
 
   return !(context.fixtureCount >= 2) ? undefined : (context.fixtureIndex || 0) / (context.fixtureCount - 1);
-}
-
-// Where each of the parts of a preset at the passed places on the stage (in cm, y up, the front of the stage towards
-// z) is in a fan in the passed order, from 0 to 1, NaN for all of them if they are all at the same place
-export function getStageFanPlaces(positions: number[][], order: FanOrder): number[] {
-  const coordinates = positions.map((position) =>
-    order === 'front-back' ? -position[2] : order === 'bottom-top' ? position[1] : position[0]
-  );
-  let min = Number.MAX_VALUE;
-  let max = -Number.MAX_VALUE;
-
-  for (const coordinate of coordinates) {
-    min = Math.min(min, coordinate);
-    max = Math.max(max, coordinate);
-  }
-
-  return coordinates.map((coordinate) => (max > min ? (coordinate - min) / (max - min) : NaN));
-}
-
-// does the preset fan its fixtures by where they are on the stage?
-export function isStageFanOrder(order: string): boolean {
-  return order === 'left-right' || order === 'front-back' || order === 'bottom-top';
 }
 
 // is the value fanned out over the fixtures by stops of its own?
@@ -205,50 +183,4 @@ export function isFanTransition(from: FixtureCapabilityValue, to: FixtureCapabil
   const says = (value: FixtureCapabilityValue) => isFanned(value) || value.valuePercentage >= 0;
 
   return (isFanned(from) || isFanned(to)) && says(from) && says(to);
-}
-
-// the percentage a value puts on a fixture at a place in the fan: of its stops, if it is fanned
-function getPlacedPercentage(value: FixtureCapabilityValue, place: number): number {
-  return isFanned(value) ? getFanValue(value.fan, place, value.fanBetween) : value.valuePercentage;
-}
-
-// Does the value need to be worked out for each fixture on its own: a fan, or travelling from or into one? Not the pan
-// and the tilt, which are worked out where they are played (see pan-tilt).
-function isPlaced(value: FixtureCapabilityValue): boolean {
-  if (value.type === FixtureCapabilityType.Pan || value.type === FixtureCapabilityType.Tilt) {
-    return false;
-  }
-
-  return isFanned(value) || (!!value.transitionFrom && isFanned(value.transitionFrom));
-}
-
-// The values a preset puts on one fixture: the fans worked out for the place of the fixture, travelling from the fan of
-// the step before (or into one) for each fixture on its own. Everything else is left as it is: the pan and the tilt are
-// worked out where they are played (see pan-tilt). The passed values are returned as they are if nothing is fanned.
-export function getFixtureFanValues(values: FixtureCapabilityValue[], context: FanContext): FixtureCapabilityValue[] {
-  if (!values.some((value) => isPlaced(value))) {
-    return values;
-  }
-
-  const place = getFanPlace(context);
-
-  return values.map((value) => {
-    if (!isPlaced(value)) {
-      return value;
-    }
-
-    const placed = new FixtureCapabilityValue(value);
-    placed.fan = undefined;
-    placed.fanBetween = undefined;
-
-    if (value.transitionFrom) {
-      const from = getPlacedPercentage(value.transitionFrom, place);
-      const to = getPlacedPercentage(value, place);
-      placed.valuePercentage = from + (to - from) * value.transitionPosition;
-    } else {
-      placed.valuePercentage = getFanValue(value.fan, place, value.fanBetween);
-    }
-
-    return placed;
-  });
 }

@@ -151,9 +151,10 @@
       "hidden-hint": "La scène n'est pas rendue tant que l'aperçu est masqué.",
       "glow-off": "Désactiver le halo des lumières pour économiser des performances",
       "glow-on": "Activer le halo des lumières",
-      "engine-compare": "Comparer le moteur partagé qui joue l'aperçu avec le moteur TypeScript",
-      "engine-same": "Le moteur partagé et le moteur TypeScript concordent à 1 près : {{values}} valeurs sur {{frames}} images",
-      "engine-differs": "{{count}} valeurs sur {{values}} diffèrent de plus de 1 entre le moteur partagé et le moteur TypeScript (voir la console)",
+      "engine-missing": "Le moteur d'éclairage n'a pas pu être chargé",
+      "engine-missing-hint": "La scène reste sombre : ce navigateur ne peut pas l'exécuter, ou il n'a pas pu être téléchargé. Veuillez recharger la page ou mettre à jour le navigateur.",
+      "engine-unplayable": "L'aperçu ne peut pas jouer ce projet",
+      "engine-unplayable-hint": "La scène reste sombre. Veuillez contacter notre assistance via le menu Aide.",
       "ai": "Aperçu de l'IA",
       "ai-not-added": "Pas encore dans votre projet"
     },

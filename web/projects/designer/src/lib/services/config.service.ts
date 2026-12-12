@@ -46,16 +46,8 @@ export class ConfigService {
   // in its settings, which the designer can't log in.
   public aiAccount: 'designer' | 'host' = 'designer';
 
-  // When true, the preview and the DMX channels are worked out by the shared lighting engine (engine.wasm, loaded from
-  // engineUrl) instead of the TypeScript engine of the designer, where it can play the project (see
-  // EnginePreviewService). Off by default: the shared engine is being compared with the TypeScript engine.
-  public sharedEngine = false;
-
-  // When true, the preview offers to compare the shared lighting engine playing it with the TypeScript engine (a tool for
-  // the developers of the engine while both exist, see EnginePreviewService.compare). Off by default.
-  public engineComparison = false;
-
-  // where engine.wasm is loaded from. It is not part of the library (see web/engine/build.sh).
+  // Where engine.wasm, the lighting engine which plays the preview and the DMX output, is loaded from. It is not part of
+  // the library: the host serves it (see web/engine/build.sh), without it the preview stays dark.
   public engineUrl = 'assets/engine/engine.wasm';
 
   // When true, projects are opened and saved without an account as well: the host keeps the projects of a user who is

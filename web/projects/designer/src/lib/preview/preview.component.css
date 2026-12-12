@@ -120,6 +120,11 @@
   font-size: 1.5rem;
 }
 
+.preview-engine-off {
+  /* (the stage can still be turned around under it) */
+  pointer-events: none;
+}
+
 .preview-off-title {
   color: var(--sd-text-muted);
 }

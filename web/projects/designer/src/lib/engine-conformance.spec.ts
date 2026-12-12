@@ -8,7 +8,6 @@ import { ToastrModule } from 'ngx-toastr';
 import { caseFiles, profiles } from '../../conformance/index';
 import { LightingEngine, loadLightingEngine } from './engine/lighting-engine';
 import { Project } from './models/project';
-import { ConfigService } from './services/config.service';
 import { DmxService } from './services/dmx.service';
 import { EnginePreviewService } from './services/engine-preview.service';
 import { FixtureService } from './services/fixture.service';
@@ -86,7 +85,6 @@ function services(engine: LightingEngine) {
 
   const engineService = TestBed.inject(EnginePreviewService);
   engineService.useEngine(engine);
-  TestBed.inject(ConfigService).sharedEngine = true;
 
   return {
     projectService: TestBed.inject(ProjectService),
@@ -203,37 +201,6 @@ function playCase(engine: LightingEngine, conformanceCase: any, report: Report) 
         }
       }
     });
-  });
-}
-
-// The same cases compared with the TypeScript engine as it plays them now, by EnginePreviewService.compare: the values
-// of every part and the universes sent (the DMX channels), not only the recorded values
-function compareCase(engine: LightingEngine, conformanceCase: any, totals: { frames: number; values: number; differences: string[] }) {
-  const s = services(engine);
-  const input = conformanceCase.input;
-  const project = new Project(resolveProfiles(input.project));
-  const explained = explainedDifferences.some((difference) => difference.name === conformanceCase.name);
-
-  input.runs.forEach((run: any) => {
-    setUp(s, project, run.preview, input.audio, run.holds);
-
-    const comparison = s.engineService.compare(
-      run.times,
-      (timeMillis) => s.previewService.getTypeScriptChannelValues(timeMillis, s.previewService.getPresets(timeMillis)),
-      (universeUuid, values) => s.dmxService.getTypeScriptUniverseValues(universeUuid, values),
-      () => s.previewService.getEngineAudioFrames()
-    );
-
-    totals.frames += comparison.frames;
-    totals.values += comparison.values;
-
-    if (!explained) {
-      for (const difference of comparison.differences) {
-        totals.differences.push(
-          `${conformanceCase.name} at ${difference.timeMillis} ms, ${difference.place}: TypeScript ${difference.typeScript}, engine ${difference.engine}`
-        );
-      }
-    }
   });
 }
 
@@ -415,11 +382,7 @@ export function pixelsRig(count: number): any {
 }
 
 // How long a compile, an edit reaching the preview and a frame take in this browser, for a rig
-function measure(
-  engine: LightingEngine,
-  name: string,
-  projectData: any
-): { compile: number; edit: number; frame: number; typeScriptFrame: number } {
+function measure(engine: LightingEngine, name: string, projectData: any): { compile: number; edit: number; frame: number } {
   const json = JSON.stringify(projectData);
 
   // (the clock of a page which isn't isolated counts in steps of 0.1 ms: the runs are timed together)
@@ -448,6 +411,8 @@ function measure(
 
   for (let run = 0; run < edits; run++) {
     project.stageWidthCm = 600 + run;
+    // (as the user's edit tells the engine)
+    s.engineService.invalidate();
     s.previewService.getChannelValues(1000, s.previewService.getPresets(1000));
   }
 
@@ -461,21 +426,14 @@ function measure(
   }
 
   const frame = (performance.now() - started) / frames;
-  started = performance.now();
-
-  for (let index = 0; index < frames / 4; index++) {
-    s.previewService.getTypeScriptChannelValues(index * 25, s.previewService.getPresets(index * 25));
-  }
-
-  const typeScriptFrame = (performance.now() - started) / (frames / 4);
-  const result = { compile, edit, frame, typeScriptFrame };
+  const result = { compile, edit, frame };
 
   console.log(
     `engine.wasm in ${navigator.userAgent.replace(/.*(Chrome\/[0-9.]+).*/, '$1')}, ${name}: project ${Math.round(
       json.length / 1024
     )} KB, ` +
       `compile ${result.compile.toFixed(2)} ms (the first ${first.toFixed(2)} ms), an edit to the preview ${result.edit.toFixed(2)} ms, ` +
-      `a frame ${result.frame.toFixed(3)} ms (the TypeScript engine ${result.typeScriptFrame.toFixed(3)} ms)`
+      `a frame ${result.frame.toFixed(3)} ms`
   );
 
   return result;
@@ -513,25 +471,6 @@ describe('The shared lighting engine in the designer', () => {
       );
       expect(report.frames).toBeGreaterThan(0);
       expect(report.differences.slice(0, 20)).toEqual([]);
-    });
-
-    it('agrees with the TypeScript engine on the values and the universes of the cases of ' + file.file, () => {
-      if (!engine) {
-        pending('engine.wasm is not built (web/engine/build.sh)');
-        return;
-      }
-
-      const totals = { frames: 0, values: 0, differences: [] };
-
-      for (const conformanceCase of file.data.cases) {
-        compareCase(engine, conformanceCase, totals);
-      }
-
-      console.log(
-        `engine.wasm against the TypeScript engine, ${file.file}: ${totals.frames} frames, ${totals.values} values and DMX channels`
-      );
-      expect(totals.frames).toBeGreaterThan(0);
-      expect(totals.differences.slice(0, 20)).toEqual([]);
     });
   }
 
@@ -579,7 +518,7 @@ describe('The shared lighting engine in the designer', () => {
     });
   }
 
-  it('plays the scenes without a composition at the tempo of the project, like the TypeScript engine', () => {
+  it('plays the scenes without a composition at the tempo of the project', () => {
     if (!engine) {
       pending('engine.wasm is not built (web/engine/build.sh)');
       return;
@@ -588,23 +527,12 @@ describe('The shared lighting engine in the designer', () => {
     const times = [0, 125, 250, 375, 500, 625, 750, 1000, 1250, 1500];
     const dimmerAt = (beatsPerMinute: number): number[] => {
       const s = services(engine);
-      const project = pulsingPar(beatsPerMinute);
-      setUp(s, project, { mode: 'scenes', scenes: ['scene'] }, undefined, []);
-
-      // the engine plays it (the TypeScript engine would take over where it can't)
-      expect(
-        s.engineService.compare(
-          times,
-          (timeMillis) => s.previewService.getTypeScriptChannelValues(timeMillis, s.previewService.getPresets(timeMillis)),
-          (universeUuid, values) => s.dmxService.getTypeScriptUniverseValues(universeUuid, values),
-          () => s.previewService.getEngineAudioFrames()
-        ).differences
-      ).toEqual([]);
-      expect(s.engineService.playing).toBe(true);
+      setUp(s, pulsingPar(beatsPerMinute), { mode: 'scenes', scenes: ['scene'] }, undefined, []);
 
       return times.map((timeMillis) => {
         const values = s.previewService.getChannelValues(timeMillis, s.previewService.getPresets(timeMillis));
         const par = s.fixtureService.cachedFixtures.find((cachedFixture) => cachedFixture.fixture.uuid === 'par');
+        expect(s.engineService.playedFrame(values)).toBe(true);
         return values.get(par).find((value) => value.channelName === 'Dimmer')?.value;
       });
     };

@@ -132,31 +132,6 @@ export class PresetStepService {
     return getTransitionEndMillis(step, step.startMillis, this.getStepEndMillis(preset, index)) - step.startMillis;
   }
 
-  // whether the sequence starts at a different point for every fixture of the preset,
-  // which makes the steps chase over them
-  public stepsArePhased(preset: Preset): boolean {
-    if (preset.steps.length < 2) {
-      return false;
-    }
-
-    return preset.stepsPhasingMode === 'spread' ? preset.stepsPhasingCycles !== 0 : preset.stepsPhasingMillis !== 0;
-  }
-
-  // the time the sequence is shifted by for the passed fixture of the preset. This
-  // follows the same rules the effect curves chase by.
-  public getStepsPhasingMillis(preset: Preset, fixtureIndex?: number, fixtureCount?: number): number {
-    const groupSize = Math.max(Math.round(preset.stepsPhasingGroupSize), 1);
-    const step = Math.floor((fixtureIndex || 0) / groupSize);
-
-    if (preset.stepsPhasingMode === 'spread') {
-      // distribute the passes over all chase steps of the preset
-      const steps = Math.max(Math.ceil((fixtureCount || 1) / groupSize), 1);
-      return (step / steps) * preset.stepsPhasingCycles * this.getStepsPassMillis(preset);
-    }
-
-    return step * preset.stepsPhasingMillis;
-  }
-
   // the values of a single step, without copying them: the state is only read from
   public getStepState(step: PresetStep): PresetStepState {
     const state = new PresetStepState();
