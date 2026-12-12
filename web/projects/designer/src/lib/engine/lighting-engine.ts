@@ -45,6 +45,55 @@ export interface EngineExports {
   le_values_len(engine: number): number;
 }
 
+// the functions of EngineExports, which the wrapper calls
+export const engineFunctions: (keyof EngineExports)[] = [
+  'le_alloc',
+  'le_free',
+  'le_features',
+  'le_behaviour_version',
+  'le_compile',
+  'le_result_ptr',
+  'le_result_len',
+  'le_result_features',
+  'le_engine_new',
+  'le_engine_free',
+  'le_play_timeline',
+  'le_play_preview',
+  'le_stop',
+  'le_select_preset',
+  'le_set_step_preview',
+  'le_select_scene',
+  'le_clear_scenes',
+  'le_set_position',
+  'le_forget_holds',
+  'le_add_hold',
+  'le_set_master_dimmer',
+  'le_identify',
+  'le_reset_fixture',
+  'le_lamp_on',
+  'le_set_override',
+  'le_clear_overrides',
+  'le_audio_frame',
+  'le_clear_audio',
+  'le_render',
+  'le_universes_ptr',
+  'le_universes_len',
+  'le_values_ptr',
+  'le_flags_ptr',
+  'le_values_len',
+];
+
+// what of EngineExports the exports of a module lack: the names of the functions, and 'memory'
+export function missingExports(exports: any): string[] {
+  const missing = engineFunctions.filter((name) => typeof exports?.[name] !== 'function') as string[];
+
+  if (!(exports?.memory?.buffer instanceof ArrayBuffer)) {
+    missing.push('memory');
+  }
+
+  return missing;
+}
+
 // a part of a fixture in a compiled show: the fixture (its number in ShowIndex.fixtures), the pixel it is, if it is
 // one, and the names of its channels, in the order of its values
 export interface ShowPart {
@@ -300,5 +349,16 @@ export function loadLightingEngine(
       return response.arrayBuffer();
     })
     .then((bytes) => WebAssembly.instantiate(bytes, {}))
-    .then((module) => new LightingEngine(module.instance.exports as unknown as EngineExports));
+    .then((module) => {
+      // an engine.wasm of another revision than the designer was built for (e.g. one the browser kept) may lack what
+      // the wrapper calls: refused here, the TypeScript engine plays
+      const exports = module.instance.exports as any;
+      const missing = missingExports(exports);
+
+      if (missing.length > 0) {
+        throw new Error('engine.wasm from ' + url + ' lacks ' + missing.join(', '));
+      }
+
+      return new LightingEngine(exports as EngineExports);
+    });
 }

@@ -53,7 +53,9 @@ export class Composition {
     this.syncType = data.syncType || 'audio';
     this.audioFileName = data.audioFileName;
     this.audioFileInLibrary = data.audioFileInLibrary;
-    this.beatsPerMinute = readProjectNumber(data.beatsPerMinute);
+    // a composition saved without a tempo (or with none above 0) plays at 120, like the engine plays it
+    const beatsPerMinute = readProjectNumber(data.beatsPerMinute);
+    this.beatsPerMinute = beatsPerMinute > 0 ? beatsPerMinute : 120;
     this.timeSignatureUpper = readProjectNumber(data.timeSignatureUpper);
     this.timeSignatureLower = readProjectNumber(data.timeSignatureLower);
     this.snapToGrid = data.snapToGrid;

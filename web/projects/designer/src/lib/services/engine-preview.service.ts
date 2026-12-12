@@ -12,7 +12,8 @@ import { SceneService } from './scene.service';
 import { TimelineService } from './timeline.service';
 
 // how the engine stands: not asked for, being loaded, ready, or not to be had (engine.wasm is not there)
-export type EngineState = 'off' | 'loading' | 'ready' | 'missing';
+// failed: the engine threw while it played (see giveUp), the TypeScript engine plays from then on
+export type EngineState = 'off' | 'loading' | 'ready' | 'missing' | 'failed';
 
 // A difference between the two engines: where, and the value each of them came to (undefined: none)
 export interface EngineDifference {
@@ -423,6 +424,29 @@ export class EnginePreviewService implements OnDestroy {
       return undefined;
     }
 
+    try {
+      return this.playFrame(timeMillis, audio);
+    } catch (error) {
+      this.giveUp(error);
+      return undefined;
+    }
+  }
+
+  // An error of the engine (a trap of engine.wasm, an export it lacks): the preview, which calls it in each frame, goes on
+  // with the TypeScript engine, for good. An engine which trapped once is no longer trusted with the preview.
+  private giveUp(error: any) {
+    console.error('The shared lighting engine failed, the preview plays with the TypeScript engine from now on', error);
+    this.state = 'failed';
+
+    try {
+      this.forgetShow();
+    } catch {
+      // (the show of a broken engine is left to the garbage)
+      this.show = undefined;
+    }
+  }
+
+  private playFrame(timeMillis: number, audio?: AudioFrames): Map<CachedFixture, FixtureChannelValue[]> {
     const show = this.currentShow();
 
     if (!show || !this.setInputs(show, timeMillis, audio)) {
@@ -475,8 +499,13 @@ export class EnginePreviewService implements OnDestroy {
       return undefined;
     }
 
-    const universe = this.show.universe(this.show.index.universes.indexOf(universeUuid === undefined ? '' : universeUuid));
-    return universe ? Array.prototype.slice.call(universe) : undefined;
+    try {
+      const universe = this.show.universe(this.show.index.universes.indexOf(universeUuid === undefined ? '' : universeUuid));
+      return universe ? Array.prototype.slice.call(universe) : undefined;
+    } catch (error) {
+      this.giveUp(error);
+      return undefined;
+    }
   }
 
   // Compare the engine with the TypeScript engine at the passed moments: the values of every channel of every part,

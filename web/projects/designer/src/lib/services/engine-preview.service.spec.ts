@@ -422,6 +422,40 @@ describe('EnginePreviewService', () => {
     expect(service.getChannelValues(0)).toBeUndefined();
   });
 
+  it('hands the preview to the TypeScript engine for good once the engine traps', () => {
+    spyOn(console, 'error');
+    service.getChannelValues(0);
+    expect(service.playing).toBe(true);
+
+    fake.trapping = 'le_render';
+    expect(service.getChannelValues(1)).toBeUndefined();
+
+    expect(service.state).toBe('failed');
+    expect(service.playing).toBe(false);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(fake.freed.length).toBe(1);
+
+    // the preview goes on with the TypeScript engine, and the engine is asked no more
+    fake.trapping = undefined;
+    const compiles = fake.compiled.length;
+    expect(service.getChannelValues(2)).toBeUndefined();
+    expect(previewService.getChannelValues(2, previewService.getPresets(2))).toBeDefined();
+    expect(fake.compiled.length).toBe(compiles);
+    expect(service.getUniverse('u')).toBeUndefined();
+  });
+
+  it('hands the preview to the TypeScript engine as well where the universes trap', () => {
+    spyOn(console, 'error');
+    fake.universes = [new Array(512).fill(0)];
+    service.getChannelValues(0);
+
+    fake.trapping = 'le_universes_ptr';
+    expect(service.getUniverse('u')).toBeUndefined();
+
+    expect(service.state).toBe('failed');
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
   it('has the universes of the frame it played', () => {
     const universe = new Array(512).fill(0);
     universe[7] = 42;
@@ -530,8 +564,16 @@ describe('EnginePreviewService', () => {
   });
 
   it('is ready once engine.wasm is loaded', async () => {
-    const emptyModule = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response(emptyModule, { status: 200 })));
+    // the real one, where karma serves it (see engine-conformance.spec.ts)
+    const available = await fetch('/assets/engine/engine.wasm').then(
+      (response) => response.ok,
+      () => false
+    );
+    if (!available) {
+      pending('engine.wasm is not built (web/engine/build.sh)');
+      return;
+    }
+    configService.engineUrl = '/assets/engine/engine.wasm';
     (service as any).loading = undefined;
 
     const engine = await service.load();

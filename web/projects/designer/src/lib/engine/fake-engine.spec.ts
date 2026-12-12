@@ -16,6 +16,9 @@ export class FakeEngine {
   // no engine for a show (le_engine_new returns null)
   refuseShows = false;
 
+  // a function which traps, like engine.wasm on a panic (e.g. 'le_render')
+  trapping: string;
+
   // the values of a frame (NaN: no value) and its universes
   frameValues: number[] = [];
   universes: number[][] = [];
@@ -80,6 +83,12 @@ export class FakeEngine {
         get: (target, name: string) => {
           if (name === 'memory') {
             return { buffer: fake.buffer };
+          }
+
+          if (name === fake.trapping) {
+            return () => {
+              throw new WebAssembly.RuntimeError('unreachable');
+            };
           }
 
           if (implemented[name]) {

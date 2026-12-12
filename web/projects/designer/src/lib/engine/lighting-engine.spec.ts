@@ -1,5 +1,5 @@
 import { FakeEngine } from './fake-engine.spec';
-import { CompileCode, loadLightingEngine, micros } from './lighting-engine';
+import { CompileCode, engineFunctions, loadLightingEngine, micros, missingExports } from './lighting-engine';
 
 describe('LightingEngine', () => {
   let fake: FakeEngine;
@@ -177,15 +177,36 @@ describe('LightingEngine', () => {
     // the smallest module there is: no imports, no exports
     const emptyModule = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
-    it('loads the module from an address', async () => {
+    it('loads the module from an address, and refuses one without the functions of the engine', async () => {
       const urls: string[] = [];
-      const engine = await loadLightingEngine('assets/engine/engine.wasm', (url) => {
-        urls.push(url);
-        return Promise.resolve(new Response(emptyModule, { status: 200 }));
-      });
+      let error: Error;
+
+      try {
+        await loadLightingEngine('assets/engine/engine.wasm', (url) => {
+          urls.push(url);
+          return Promise.resolve(new Response(emptyModule, { status: 200 }));
+        });
+      } catch (caught) {
+        error = caught;
+      }
 
       expect(urls).toEqual(['assets/engine/engine.wasm']);
-      expect(engine.exports).toBeDefined();
+      // (an engine.wasm of another revision, which the browser kept, may lack some)
+      expect(error.message).toContain('assets/engine/engine.wasm lacks le_alloc, ');
+      expect(error.message).toContain('memory');
+    });
+
+    it('knows what of the engine the exports of a module lack', () => {
+      expect(missingExports(new FakeEngine().exports)).toEqual([]);
+      expect(missingExports({})).toEqual([...engineFunctions, 'memory']);
+      expect(missingExports(undefined)).toContain('le_render');
+
+      const exports: any = { memory: { buffer: new ArrayBuffer(8) } };
+      for (const name of engineFunctions) {
+        exports[name] = () => undefined;
+      }
+      delete exports.le_render;
+      expect(missingExports(exports)).toEqual(['le_render']);
     });
 
     it('fails without the module', async () => {
@@ -203,7 +224,7 @@ describe('LightingEngine', () => {
     it('fetches the module by default', async () => {
       spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response(emptyModule, { status: 200 })));
 
-      await loadLightingEngine('engine.wasm');
+      await loadLightingEngine('engine.wasm').catch(() => undefined);
 
       expect(window.fetch).toHaveBeenCalledWith('engine.wasm');
     });
