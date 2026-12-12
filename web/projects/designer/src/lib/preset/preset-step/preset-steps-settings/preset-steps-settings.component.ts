@@ -62,9 +62,10 @@ export class PresetStepsSettingsComponent implements OnInit {
   }
 
   // the step length entered, or the one the sequence has for anything which is no length
-  // the tempo of the composition open, which steps starting to follow the beat are written down at
+  // the tempo playing (of the composition open, else of the project), which steps starting to follow the beat are
+  // written down at
   private getTempo(): number {
-    const beatsPerMinute = this.timelineService?.selectedComposition?.beatsPerMinute;
+    const beatsPerMinute = this.timelineService?.beatsPerMinute;
 
     return beatsPerMinute > 0 ? beatsPerMinute : EffectCurve.defaultBeatsPerMinute;
   }

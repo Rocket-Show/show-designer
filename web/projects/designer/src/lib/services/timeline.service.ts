@@ -5,6 +5,7 @@ import { map } from 'rxjs/operators';
 import WaveSurfer from 'wavesurfer.js';
 import { guess } from 'web-audio-beat-detector';
 import { Composition } from '../models/composition';
+import { Project } from '../models/project';
 import { CompositionHold } from '../models/composition-hold';
 import { CompositionMarker } from '../models/composition-marker';
 import { ExternalAudioFile, ExternalComposition } from '../models/external-composition';
@@ -82,6 +83,10 @@ export class TimelineService {
   // a hold point this close past where the playback starts or goes on from is not held at: it is the one just held at,
   // or the playback has been started on it (a song moved onto it may stand a fraction of a millisecond in front of it)
   static readonly holdToleranceMillis = 1;
+
+  // the tempi which can be set, in beats per minute (see setBeatsPerMinute)
+  static readonly minBeatsPerMinute = 20;
+  static readonly maxBeatsPerMinute = 400;
 
   // WaveSurfer loads, decodes and plays the audio file. The timeline draws the waveform,
   // the tracks and the clips on them itself.
@@ -198,6 +203,42 @@ export class TimelineService {
 
   get selectedComposition(): Composition {
     return this.timelineStateService.selectedComposition;
+  }
+
+  // The tempo playing, in beats per minute: the one of the composition selected, else the one of the project (see
+  // Project.beatsPerMinute). The effects and the steps set in beats follow it.
+  get beatsPerMinute(): number {
+    const composition = this.selectedComposition;
+
+    if (composition && composition.beatsPerMinute > 0) {
+      return composition.beatsPerMinute;
+    }
+
+    const project = this.projectService.project;
+
+    return project && project.beatsPerMinute > 0 ? project.beatsPerMinute : Project.defaultBeatsPerMinute;
+  }
+
+  // Set the tempo: of the composition selected, else of the project. One outside the range taken is left out (false).
+  setBeatsPerMinute(value: number): boolean {
+    if (typeof value !== 'number' || !(value >= TimelineService.minBeatsPerMinute && value <= TimelineService.maxBeatsPerMinute)) {
+      return false;
+    }
+
+    const beatsPerMinute = Math.round(value * 100) / 100;
+    const composition = this.selectedComposition;
+
+    if (composition) {
+      composition.beatsPerMinute = beatsPerMinute;
+      // the bars of a musical grid move with it
+      this.updateGrid();
+    } else if (this.projectService.project) {
+      this.projectService.project.beatsPerMinute = beatsPerMinute;
+    } else {
+      return false;
+    }
+
+    return true;
   }
 
   set selectedComposition(selectedComposition: Composition) {

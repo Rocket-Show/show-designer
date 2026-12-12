@@ -95,8 +95,9 @@ test.describe('The clock of the timeline', () => {
 
     // the selected scene (the one of the template) for a second
     await designer.clickTool(timeline, 'fa-file-o', 'Add new region');
-    const start = timeline.getByRole('textbox').nth(0);
-    const end = timeline.getByRole('textbox').nth(1);
+    // (the fields of the clip, after the one of the tempo)
+    const start = timeline.locator('.sd-value-input-time').nth(0);
+    const end = timeline.locator('.sd-value-input-time').nth(1);
     await expect(start).toHaveValue('0');
     await expect(end).toHaveValue('8000');
     await end.fill('1000');

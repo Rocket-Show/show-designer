@@ -32,6 +32,7 @@ import { UserService } from '../services/user.service';
 import { WarningDialogService } from '../services/warning-dialog.service';
 import { TreeDragService } from '../tree/tree-drag.service';
 import { CompositionSettingsComponent } from './composition-settings/composition-settings.component';
+import { TimelineTempoComponent } from './timeline-tempo/timeline-tempo.component';
 import { MarkerSettingsComponent } from './marker-settings/marker-settings.component';
 import { TimelineGridComponent } from './timeline-grid/timeline-grid.component';
 import { TimelineComponent } from './timeline.component';
@@ -64,7 +65,7 @@ describe('TimelineComponent', () => {
     document.head.appendChild(utilities);
 
     await TestBed.configureTestingModule({
-      declarations: [TimelineComponent, InlineEditComponent],
+      declarations: [TimelineComponent, InlineEditComponent, TimelineTempoComponent],
       imports: [FormsModule, NgxBootstrapSliderModule, PopoverModule.forRoot(), TranslateModule.forRoot(), ToastrModule.forRoot()],
       providers: [
         { provide: BsModalService, useValue: { show: showModal } },
@@ -1595,6 +1596,19 @@ describe('TimelineComponent', () => {
       expect(element.querySelector('.fa-trash')).toBeNull();
     }));
 
+    it('shows the tempo of the composition, and the one of the project without a composition', fakeAsync(() => {
+      project.beatsPerMinute = 98;
+      project.compositions[0].beatsPerMinute = 126;
+      render();
+
+      const tempo = (): HTMLInputElement => element.querySelector('.tl-tempo-input');
+      expect(tempo().value).toBe('126');
+
+      timelineService.selectedComposition = undefined;
+      fixture.detectChanges();
+      expect(tempo().value).toBe('98');
+    }));
+
     it('opens the settings of the grid', fakeAsync(() => {
       render();
 
@@ -1667,6 +1681,17 @@ describe('TimelineComponent', () => {
 
       expect(project.compositions.map((candidate) => candidate.name)).toEqual(['Song', 'Empty', 'New Composition']);
       expect(timelineService.selectedCompositionIndex).toBe(2);
+    }));
+
+    it('starts a new composition at the tempo of the project', fakeAsync(() => {
+      project.beatsPerMinute = 98;
+      render();
+
+      element.querySelector<HTMLElement>('.fa-plus-circle').closest('a').click();
+
+      expect(showModal.calls.mostRecent().args[1].initialState.composition.beatsPerMinute).toBe(98);
+      closed.next(1);
+      settle();
     }));
 
     it('looks the composition added up in Rocket Show', fakeAsync(() => {

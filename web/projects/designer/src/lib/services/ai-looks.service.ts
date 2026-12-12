@@ -272,9 +272,9 @@ export class AiLooksService {
     });
   }
 
-  // the tempo the looks follow at first: the one of the composition open
+  // the tempo the looks follow at first: the one playing (of the composition open, else of the project)
   getTempo(): number {
-    const beatsPerMinute = this.timelineService.selectedComposition?.beatsPerMinute;
+    const beatsPerMinute = this.timelineService.beatsPerMinute;
 
     return beatsPerMinute > 0 ? Math.round(beatsPerMinute) : EffectCurve.defaultBeatsPerMinute;
   }
