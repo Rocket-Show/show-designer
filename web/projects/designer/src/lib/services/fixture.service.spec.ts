@@ -266,6 +266,34 @@ describe('FixtureService pixels and pixel groups', () => {
     });
   }
 
+  it('places a pixel, a pixel group and the rest of a bar in it, and finds the pixels each lights', () => {
+    const fourPixels = bar();
+    const allPixels = service.getAllPixelKeys(fourPixels);
+    const part = (key: string): CachedFixture => {
+      const cachedFixture = new CachedFixture();
+      cachedFixture.profile = fourPixels;
+      cachedFixture.pixel =
+        key === undefined ? undefined : allPixels.find((pixel) => pixel.key === key) || Object.assign(new CachedFixturePixel(), { key });
+      return cachedFixture;
+    };
+
+    // a pixel in its column, a group in the middle of its pixels, the rest as the one pixel of the fixture
+    const third = service.getPixelPlace(part('3'));
+    expect([third.column, third.row, third.columns, third.rows]).toEqual([2, 0, 4, 1]);
+    expect(service.getPixelPlace(part('Left half')).x).toBe(0.25);
+    expect(service.getPixelPlace(part('Right half')).x).toBe(0.75);
+    const rest = service.getPixelPlace(part(undefined));
+    expect([rest.column, rest.columns]).toEqual([0, 1]);
+
+    expect(service.getPixelsOfPart(part('Right half'), allPixels).map((pixel) => pixel.key)).toEqual(['3', '4']);
+    expect(service.getPixelsOfPart(part('2'), allPixels).map((pixel) => pixel.key)).toEqual(['2']);
+    expect(service.getPixelsOfPart(part(undefined), allPixels)).toEqual([]);
+
+    // a place is worked out once a part
+    const cached = part('3');
+    expect(service.getPixelPlace(cached)).toBe(service.getPixelPlace(cached));
+  });
+
   it('counts the channels of the pixel groups', () => {
     const groupBar = bar();
 

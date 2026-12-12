@@ -29,7 +29,7 @@ export interface StagePlacement {
 
 // what places a fixture of a preset at a spot of its own: its place in the chase of the preset and in its fan (to fan
 // it out, see fan) and where it hangs (to aim it at a spot)
-export interface PanTiltContext extends FanContext {
+interface PanTiltContext extends FanContext {
   placement?: StagePlacement;
 }
 
@@ -98,16 +98,10 @@ export function getAxisRange(channel: CachedFixtureChannel, type: FixtureCapabil
 }
 
 // the value of a channel pointing its fixture at the passed degrees from the middle of its range, as far as it reaches
-export function getAxisChannelValue(channel: CachedFixtureChannel, range: number, degrees: number): number {
+function getAxisChannelValue(channel: CachedFixtureChannel, range: number, degrees: number): number {
   const position = Math.max(Math.min(0.5 + degrees / range, 1), 0);
 
   return channel.maxValue * position;
-}
-
-// the degrees from the middle of its range the passed value of a channel points its fixture at (see
-// getAxisChannelValue)
-export function getAxisDegrees(channel: CachedFixtureChannel, range: number, value: number): number {
-  return (value / channel.maxValue - 0.5) * range;
 }
 
 // The degrees the passed fixture of a preset is turned by to fan the fixtures out: the first one by half of them to
@@ -128,7 +122,7 @@ export function getSpreadDegrees(spreadDegrees: number, context: PanTiltContext,
 // points it to where this one does: the fan opens or closes, a spot moves over the stage and a head turns from a spot
 // to a position on its way. If only one of them can tell, the fixture turns to it as soon as the transition starts,
 // like a wheel does to its slot.
-export function getPanTiltDegrees(value: FixtureCapabilityValue, range: number, mirror: boolean, context: PanTiltContext): number {
+function getPanTiltDegrees(value: FixtureCapabilityValue, range: number, mirror: boolean, context: PanTiltContext): number {
   const degrees = getOwnPanTiltDegrees(value, range, mirror, context);
 
   if (!value.transitionFrom) {

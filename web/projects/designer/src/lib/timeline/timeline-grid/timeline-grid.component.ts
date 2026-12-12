@@ -1,5 +1,6 @@
 import { Component, HostListener, OnInit } from '@angular/core';
 import { BsModalRef } from 'ngx-bootstrap/modal';
+import { wholeBeats } from '../../models/composition';
 import { TimelineService } from '../../services/timeline.service';
 
 @Component({
@@ -41,8 +42,8 @@ export class TimelineGridComponent implements OnInit {
 
     composition.gridType = this.gridType;
     composition.beatsPerMinute = TimelineGridComponent.toNumber(this.beatsPerMinute, composition.beatsPerMinute);
-    composition.timeSignatureUpper = TimelineGridComponent.toNumber(this.timeSignatureUpper, composition.timeSignatureUpper);
-    composition.timeSignatureLower = TimelineGridComponent.toNumber(this.timeSignatureLower, composition.timeSignatureLower);
+    composition.timeSignatureUpper = wholeBeats(TimelineGridComponent.toNumber(this.timeSignatureUpper, composition.timeSignatureUpper));
+    composition.timeSignatureLower = wholeBeats(TimelineGridComponent.toNumber(this.timeSignatureLower, composition.timeSignatureLower));
     composition.snapToGrid = this.snapToGrid;
     composition.gridOffsetMillis = TimelineGridComponent.toNumber(this.gridOffsetMillis, composition.gridOffsetMillis);
     composition.gridResolution = TimelineGridComponent.toNumber(this.gridResolution, composition.gridResolution);

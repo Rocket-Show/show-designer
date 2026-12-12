@@ -4,7 +4,6 @@ import { FixtureCapabilityValue } from '../models/fixture-capability-value';
 import { FixtureChannelValue } from '../models/fixture-channel-value';
 import { Preset } from '../models/preset';
 import { adoptStepsLength, PresetStep } from '../models/preset-step';
-import { PresetStepEffectAmount } from '../models/preset-step-effect-amount';
 import { getStepsTimeMillis } from '../models/preset-steps-order';
 import { PresetStepService } from './preset-step.service';
 
@@ -378,29 +377,6 @@ describe('PresetStepService', () => {
     expect(dimmerAt(sequence, 50000)).toBe(200);
   });
 
-  it('should let an effect through fully unless a step says otherwise', () => {
-    const sequence = preset(step(0, 0), step(1000, 100));
-
-    expect(service.getStateAtMillis(sequence, 0).getEffectAmount('effect')).toBe(1);
-  });
-
-  it('should interpolate how much of an effect the steps let through', () => {
-    const from = step(0, 0);
-    const to = step(1000, 0, 1000);
-
-    const silenced = new PresetStepEffectAmount();
-    silenced.effectUuid = 'effect';
-    silenced.amount = 0;
-    from.effectAmounts.push(silenced);
-
-    const open = new PresetStepEffectAmount();
-    open.effectUuid = 'effect';
-    open.amount = 1;
-    to.effectAmounts.push(open);
-
-    expect(service.getStateAtMillis(preset(from, to), 1500).getEffectAmount('effect')).toBeCloseTo(0.5, 10);
-  });
-
   it('should not fill the only step of a preset, which is a look standing still', () => {
     expect(service.getStateAtMillis(preset(step(0, 100)), 500).currentStepProgress).toBe(0);
   });
@@ -593,44 +569,7 @@ describe('PresetStepService', () => {
     });
   });
 
-  describe('chasing the steps over the fixtures', () => {
-    it('should not chase a preset which was not asked to', () => {
-      const sequence = preset(step(0, 100), step(1000, 200));
-
-      expect(service.stepsArePhased(sequence)).toBe(false);
-      expect(service.getStepsPhasingMillis(sequence, 3, 4)).toBe(0);
-    });
-
-    it('should shift each fixture by a fixed time', () => {
-      const sequence = preset(step(0, 100), step(1000, 200));
-      sequence.stepsPhasingMillis = 250;
-
-      expect(service.stepsArePhased(sequence)).toBe(true);
-      expect(service.getStepsPhasingMillis(sequence, 0, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 2, 4)).toBe(500);
-    });
-
-    it('should spread whole passes over all fixtures of the preset', () => {
-      const sequence = preset(step(0, 100), step(500, 200), step(1000, 300));
-      sequence.stepsPhasingMode = 'spread';
-      sequence.stepsPhasingCycles = 1;
-
-      // one pass is 1500 ms long and is spread over the four fixtures
-      expect(service.getStepsPhasingMillis(sequence, 0, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 1, 4)).toBe(375);
-      expect(service.getStepsPhasingMillis(sequence, 3, 4)).toBe(1125);
-    });
-
-    it('should chase groups of fixtures together', () => {
-      const sequence = preset(step(0, 100), step(1000, 200));
-      sequence.stepsPhasingMillis = 250;
-      sequence.stepsPhasingGroupSize = 2;
-
-      expect(service.getStepsPhasingMillis(sequence, 0, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 1, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 2, 4)).toBe(250);
-    });
-  });
+  describe('chasing the steps over the fixtures', () => {});
   describe('the order the steps are played in', () => {
     // three steps a second apart: 10, 20 and 30, each jumping in (no transition)
     function threeSteps(order: string, loop = false): Preset {
@@ -726,13 +665,6 @@ describe('PresetStepService', () => {
       expect(service.getStepsPassMillis(threeSteps('pingpong', true))).toBe(4000);
       expect(service.getStepsPassMillis(threeSteps('pingpong'))).toBe(5000);
       expect(service.getStepsPassMillis(threeSteps('random', true))).toBe(3000);
-    });
-
-    it('should spread the chase over the fixtures over a whole pass in the order', () => {
-      const presetWithSteps = threeSteps('pingpong', true);
-      presetWithSteps.stepsPhasingMode = 'spread';
-
-      expect(service.getStepsPhasingMillis(presetWithSteps, 1, 4)).toBe(1000);
     });
 
     it('should leave out the steps which last no time', () => {

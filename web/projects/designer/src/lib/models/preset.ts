@@ -1,4 +1,3 @@
-import { getPatternPlace, PatternPlace } from './selection-pattern';
 import { Effect } from './effect';
 import { EffectCurve } from './effect-curve';
 import { EffectPanTilt } from './effect-pan-tilt';
@@ -241,13 +240,6 @@ export class Preset {
   // whether the preset mirrors what it puts on the passed capability
   public mirrorsCapability(type: FixtureCapabilityType): boolean {
     return (type === FixtureCapabilityType.Pan && this.mirrorPan) || (type === FixtureCapabilityType.Tilt && this.mirrorTilt);
-  }
-
-  // the position the preset points its fixtures at on the passed capability: a mirrored
-  // axis is folded around the middle of its range, the rest is passed through
-  // where a fixture at the passed place in the order of the preset is in its pattern (see selection-pattern)
-  public getPatternPlace(index: number, count: number): PatternPlace {
-    return getPatternPlace(index, count, this.patternGroupSize, this.patternWings, this.patternEvery);
   }
 
   public getMirroredValuePercentage(type: FixtureCapabilityType, valuePercentage: number): number {

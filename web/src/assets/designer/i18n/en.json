@@ -151,9 +151,10 @@
       "hidden-hint": "The stage is not rendered while the preview is hidden.",
       "glow-off": "Turn the glow of the lights off to save performance",
       "glow-on": "Let the lights glow",
-      "engine-compare": "Compare the shared engine playing the preview with the TypeScript engine",
-      "engine-same": "The shared engine and the TypeScript engine agree within 1: {{values}} values in {{frames}} frames",
-      "engine-differs": "{{count}} of {{values}} values differ by more than 1 between the shared engine and the TypeScript engine (see the console)",
+      "engine-missing": "The lighting engine could not be loaded",
+      "engine-missing-hint": "The stage stays dark: this browser can't run it, or it couldn't be downloaded. Please reload the page, or update the browser.",
+      "engine-unplayable": "The preview can't play this project",
+      "engine-unplayable-hint": "The stage stays dark. Please reach out to our support under the menu help.",
       "ai": "AI preview",
       "ai-not-added": "Not in your project yet"
     },

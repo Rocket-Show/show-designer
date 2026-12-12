@@ -1,31 +1,19 @@
 import { expect, test } from './designer';
 
-// The preview played by the shared lighting engine (engine.wasm), which the app plays with unless ?engine=typescript: an
-// edit reaches the preview, the DMX channels show the values the engine sends, and the engine agrees with the TypeScript
-// engine within 1. engine.wasm is not in git (see engine/build.sh): without it this is skipped.
-test.describe('The shared lighting engine', () => {
+// The preview played by the lighting engine (engine.wasm), the only engine of the designer: an edit reaches the preview
+// and the DMX channels show the values the engine sends. Without engine.wasm the stage stays dark and says why.
+// engine.wasm is not in git (see engine/build.sh): without it the specs which need it are skipped.
+test.describe('The lighting engine', () => {
   test.beforeEach(async ({ api, request }) => {
     const engine = await request.get('/assets/engine/engine.wasm');
     test.skip(!engine.ok(), 'engine.wasm is not built (engine/build.sh)');
     api.patchTemplate({ profile: 'test/rgb-par', name: 'Par left' }, { profile: 'test/rgb-par', name: 'Par right' });
   });
 
-  test('plays the preview by default, without offering to compare the engines', async ({ designer, page }) => {
+  test('plays the preview and the DMX channels', async ({ designer, page }) => {
     const loaded = page.waitForResponse((response) => response.url().endsWith('/assets/engine/engine.wasm'));
     await designer.open();
     expect((await loaded).ok()).toBe(true);
-
-    // (the comparison is a tool for the developers of the engine: ?engine=shared)
-    await expect(designer.previewPanel).toBeVisible();
-    await expect(page.locator('a.preview-engine-button')).toHaveCount(0);
-  });
-
-  test('plays the preview and the DMX channels, and agrees with the TypeScript engine', async ({ designer, page }) => {
-    await designer.open('/?engine=shared');
-
-    // the switch is on and engine.wasm is there: the preview can be compared
-    const compare = page.locator('a.preview-engine-button');
-    await expect(compare).toBeVisible();
 
     const presets = designer.panel('Presets');
     await designer.clickTool(presets, 'fa-plus', 'Add preset');
@@ -48,21 +36,15 @@ test.describe('The shared lighting engine', () => {
     await dmx.getByRole('button', { name: 'OK' }).click();
     await expect(dmx).toBeHidden();
 
-    await compare.click();
-    await expect(page.locator('.toast-success')).toContainText('agree within 1');
+    // nothing says the stage is dark
+    await expect(page.locator('.preview-engine-off')).toHaveCount(0);
   });
+});
 
-  test('plays with the TypeScript engine with ?engine=typescript, and never loads engine.wasm', async ({ designer, page }) => {
-    const wasm: string[] = [];
-    page.on('request', (request) => {
-      if (request.url().endsWith('engine.wasm')) {
-        wasm.push(request.url());
-      }
-    });
+test('leaves the stage dark and says why without the lighting engine', async ({ designer, page }) => {
+  await page.route('**/assets/engine/engine.wasm', (route) => route.fulfill({ status: 404, body: '' }));
 
-    await designer.open('/?engine=typescript');
+  await designer.open();
 
-    await expect(page.locator('a.preview-engine-button')).toHaveCount(0);
-    expect(wasm).toEqual([]);
-  });
+  await expect(page.locator('.preview-engine-off')).toContainText('The lighting engine could not be loaded');
 });

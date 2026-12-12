@@ -16,33 +16,24 @@ import { FixtureCapabilityValue } from './models/fixture-capability-value';
 import { FixtureChannel } from './models/fixture-channel';
 import { FixtureMatrixPixelGroup } from './models/fixture-matrix-pixel-group';
 import { FixtureProfile } from './models/fixture-profile';
-import { Preset } from './models/preset';
 import { PresetFixture } from './models/preset-fixture';
-import { PresetRegionScene } from './models/preset-region-scene';
-import { PresetStepState } from './models/preset-step-state';
 import { PixelBitmap } from './models/pixel-bitmap';
 import { PixelPalette } from './models/pixel-palette';
 import { PixelContext, samplePixelPattern } from './models/pixel-pattern';
 import { parseProfileNumber } from './models/profile-number';
 import { Project } from './models/project';
-import { Scene } from './models/scene';
-import { ScenePlaybackRegion } from './models/scene-playback-region';
 import { applyTransitionCurve } from './models/transition-curve';
 import { FixturePixelGroupResolveService } from './services/fixture-pixel-group-resolve.service';
 import { FixtureService } from './services/fixture.service';
-import { PresetStepService } from './services/preset-step.service';
-import { PresetService } from './services/preset.service';
-import { PreviewService } from './services/preview.service';
 import { ProjectLoadService } from './services/project-load.service';
 import { ProjectService } from './services/project.service';
-import { SceneService } from './services/scene.service';
-import { TimelineService } from './services/timeline.service';
 import { WarningDialogService } from './services/warning-dialog.service';
 
 // The cases of web/projects/designer/conformance (see its README): Rocket Show plays a project with
 // an engine of its own, which has to come to the very same values as the designer. Both run these
 // cases, Rocket Show with DesignerConformanceTest on a copy of them. The expected values are
-// recorded from the designer (npm run conformance:record) and compared exactly.
+// recorded from the designer (npm run conformance:record) and compared exactly, but for the kinds the lighting engine
+// works out (engineKinds), which the designer leaves to it.
 
 interface ConformanceCase {
   name: string;
@@ -130,106 +121,8 @@ function capabilityOf(value: FixtureCapabilityValue): any {
   return capability;
 }
 
-function stateOf(state: PresetStepState): any {
-  const effects = {};
-
-  for (const effectUuid of Array.from(state.effectAmounts.keys()).sort()) {
-    effects[effectUuid] = state.effectAmounts.get(effectUuid);
-  }
-
-  return {
-    step: normalize(state.currentStep?.uuid),
-    channels: state.fixtureChannelValues.map((value) => [normalize(value.profileUuid), value.channelName, normalize(value.value)]),
-    capabilities: state.fixtureCapabilityValues.map(capabilityOf),
-    effects,
-  };
-}
-
 function pixelOf(pixel: CachedFixturePixel): any[] {
   return [pixel.key, pixel.x, pixel.y, pixel.z];
-}
-
-// the services the frames are worked out with, built once per case
-function frameServices() {
-  TestBed.resetTestingModule();
-  TestBed.configureTestingModule({
-    imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
-    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
-  });
-
-  return {
-    projectService: TestBed.inject(ProjectService),
-    fixtureService: TestBed.inject(FixtureService),
-    presetService: TestBed.inject(PresetService),
-    sceneService: TestBed.inject(SceneService),
-    timelineService: TestBed.inject(TimelineService),
-    previewService: TestBed.inject(PreviewService),
-  };
-}
-
-// the values the preview gives every fixture (and pixel) of a project at the passed times, the way
-// it plays the timeline of a composition, the selected preset or the selected scenes
-function channelValues(projectData: any, preview: any, times: number[], audio?: any, holds?: any[]): any[] {
-  const services = frameServices();
-  const project = new Project(resolveProfiles(projectData));
-
-  // the analysis of the audio the pixel effects follow, recorded (none: silence)
-  const audioFrames: number[][] = audio?.frames ?? [];
-  services.previewService.audioFrames = (index: number) => audioFrames[index];
-
-  services.projectService.project = project;
-  services.fixtureService.updateCachedFixtures();
-
-  // the composition open in the designer, which the curves synced to the beat follow
-  services.timelineService.selectedComposition = project.compositions.find(
-    (composition) => composition.uuid === project.selectedCompositionUuid
-  );
-  services.timelineService.playState = 'paused';
-  project.previewPreset = false;
-  services.sceneService.selectedScenes = [];
-
-  if (preview.mode === 'timeline') {
-    services.timelineService.selectedComposition = project.compositions.find((composition) => composition.name === preview.composition);
-    services.timelineService.playState = 'playing';
-  } else if (preview.mode === 'preset') {
-    project.previewPreset = true;
-    services.presetService.selectedPreset = project.presets.find((preset) => preset.uuid === preview.preset);
-    services.presetService.selectedStep = services.presetService.selectedPreset?.steps.find((step) => step.uuid === preview.step);
-
-    if (preview.stepPreviewStartMillis !== undefined) {
-      project.stepPreviewRunning = true;
-      project.stepPreviewStartMillis = preview.stepPreviewStartMillis;
-    }
-  } else if (preview.mode === 'scenes') {
-    services.sceneService.selectedScenes = project.scenes.filter((scene) => preview.scenes.indexOf(scene.uuid) >= 0);
-  } else {
-    throw new Error('Unknown preview mode ' + preview.mode);
-  }
-
-  // the hold points the timeline played through (with the time held at each), if any
-  services.timelineService.holds = holds ?? [];
-
-  // the fixtures identified from the fixture pool, if any
-  project.identifyFixtureUuids = preview.identify ?? [];
-  project.resetFixtureUuids = preview.reset ?? [];
-  project.lampOnFixtureUuids = preview.lampOn ?? [];
-
-  return times.map((timeMillis: number) => {
-    const values = services.previewService.getChannelValues(timeMillis, services.previewService.getPresets(timeMillis));
-    const frame = {};
-
-    for (const cachedFixture of services.fixtureService.cachedFixtures) {
-      const fixtureValues = {};
-
-      for (const value of values.get(cachedFixture)) {
-        fixtureValues[value.channelName] = normalize(value.value);
-      }
-
-      frame[cachedFixture.fixture.uuid + (cachedFixture.pixel ? '/' + cachedFixture.pixel.key : '')] = fixtureValues;
-    }
-
-    return frame;
-  });
 }
 
 // A project of an older version migrated to the current one, like the designer does when it opens
@@ -311,9 +204,14 @@ function migratedProjectOf(project: Project): any {
 
 const fixtureService = new FixtureService(undefined, undefined, undefined, undefined, undefined, new FixturePixelGroupResolveService());
 const resolveService = new FixturePixelGroupResolveService();
-const presetStepService = new PresetStepService(undefined);
 
 // what each kind of case runs: the input in, what the designer makes of it out
+// The kinds the lighting engine works out, which the designer plays with (engine.wasm, see docs/lighting-engine.md): the
+// values of the channels of a project played, the intensity of a preset and its steps chasing over its fixtures. The
+// designer computes them no more, so it neither runs nor records them; engine-conformance.spec.ts plays the
+// channelValues cases with engine.wasm.
+const engineKinds = ['channelValues', 'presetIntensity', 'presetSteps'];
+
 const kinds: { [kind: string]: (input: any) => any } = {
   transitionCurve: (input) => applyTransitionCurve(input.curve, input.position),
 
@@ -331,31 +229,6 @@ const kinds: { [kind: string]: (input: any) => any } = {
         normalize(curve.getValueAtMillis(sample.timeMillis, sample.fixtureIndex, input.fixtureCount, bpm)),
       ]),
     };
-  },
-
-  presetSteps: (input) => {
-    const preset = new Preset(input.preset);
-
-    return {
-      loopMillis: presetStepService.getStepsLoopMillis(preset),
-      phased: presetStepService.stepsArePhased(preset),
-      samples: input.samples.map((sample: any) => {
-        const phasingMillis = presetStepService.getStepsPhasingMillis(preset, sample.fixtureIndex, input.fixtureCount);
-
-        return { phasingMillis, state: stateOf(presetStepService.getStateAtMillis(preset, sample.timeMillis - phasingMillis)) };
-      }),
-    };
-  },
-
-  presetIntensity: (input) => {
-    const previewService = new PreviewService(undefined, undefined, undefined, undefined, undefined, undefined);
-    const playing = new PresetRegionScene(
-      new Preset(input.preset),
-      input.region ? new ScenePlaybackRegion(input.region) : undefined,
-      input.scene ? new Scene(input.scene) : undefined
-    );
-
-    return input.times.map((timeMillis: number) => previewService['getPresetIntensity'](playing, timeMillis));
   },
 
   profileNumber: (input) => normalize(parseProfileNumber(input.text)),
@@ -420,8 +293,6 @@ const kinds: { [kind: string]: (input: any) => any } = {
     });
   },
 
-  channelValues: (input) => input.runs.map((run: any) => channelValues(input.project, run.preview, run.times, input.audio, run.holds)),
-
   migration: (input) => migratedProjectOf(migrate(input.project)),
 };
 
@@ -485,6 +356,11 @@ describe('Conformance with Rocket Show', () => {
     describe(fileName, () => {
       it(`runs the ${caseFile.cases.length} cases of the kind ${caseFile.kind} like they are recorded`, async () => {
         const run = kinds[caseFile.kind];
+
+        if (!run && engineKinds.includes(caseFile.kind)) {
+          pending('played by the lighting engine (engine-conformance.spec.ts, and the engine of Rocket-Show/lighting-engine)');
+          return;
+        }
 
         if (!run) {
           fail('Unknown kind ' + caseFile.kind);

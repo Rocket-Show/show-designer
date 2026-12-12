@@ -435,6 +435,15 @@ describe('capability-position', () => {
       expect(getPositionedCapability(iris, FixtureCapabilityType.IrisEffect, 0)).toBeUndefined();
     });
 
+    it('should shake the wheel a capability names, rather than the one named like the channel', () => {
+      const named = channelOf({
+        capabilities: [range(0, 255, 'WheelShake', { wheel: 'Gobo wheel', shakeSpeedStart: 'slow', shakeSpeedEnd: 'fast' })],
+      });
+
+      expect(getShakeChannelValue(named, 'Gobo wheel', undefined, 1)).toBe(255);
+      expect(getShakeChannelValue(named, 'Channel', undefined, 1)).toBeUndefined();
+    });
+
     it('should shake the gobo picked, or else the whole wheel', () => {
       const wheel = channelOf({
         capabilities: [

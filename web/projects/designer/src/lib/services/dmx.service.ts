@@ -161,81 +161,25 @@ export class DmxService {
   }
 
   // The values sent on each DMX channel of the passed universe for the passed values of the fixtures (see
-  // PreviewService.getChannelValues): 0 where nothing is sent. Values the shared lighting engine came to come with the
-  // universes it worked out in the same frame.
+  // PreviewService.getChannelValues): the universe the lighting engine worked out in the same frame, with the faders
+  // held in it. Where the engine sends nothing (a universe without fixtures, or while it plays nothing), only the faders
+  // held, 0 elsewhere.
   getUniverseValues(universeUuid: string, values: Map<CachedFixture, FixtureChannelValue[]>): number[] {
-    if (this.enginePreviewService?.playedFrame(values)) {
-      const universe = this.enginePreviewService.getUniverse(universeUuid);
+    const universe = this.enginePreviewService?.playedFrame(values) ? this.enginePreviewService.getUniverse(universeUuid) : undefined;
 
-      if (universe) {
-        return universe;
-      }
+    if (universe) {
+      return universe;
     }
 
-    return this.getTypeScriptUniverseValues(universeUuid, values);
-  }
+    const held: number[] = new Array(dmxUniverseSize).fill(0);
 
-  // the values sent on a universe, worked out by the designer (see getUniverseValues)
-  getTypeScriptUniverseValues(universeUuid: string, values: Map<CachedFixture, FixtureChannelValue[]>): number[] {
-    const universe: number[] = new Array(dmxUniverseSize).fill(0);
-    const masterDimmer = this.projectService.project?.masterDimmerValue ?? 1;
-
-    values.forEach((fixtureValues, cachedFixture) => {
-      if (cachedFixture.fixture.dmxUniverseUuid !== universeUuid) {
-        return;
-      }
-
-      const colorDimmer = this.getColorDimmer(cachedFixture, fixtureValues, masterDimmer);
-
-      for (const output of this.getOutputChannels(cachedFixture)) {
-        const channelValue = fixtureValues.find((candidate) => candidate.channelName === output.channel.name);
-
-        if (!channelValue || output.dmxChannel < 0 || output.dmxChannel >= dmxUniverseSize) {
-          continue;
-        }
-
-        let value = this.dim(output.channel, channelValue.value, FixtureCapabilityType.Intensity, masterDimmer);
-
-        if (colorDimmer !== undefined) {
-          value = this.dim(output.channel, value, FixtureCapabilityType.ColorIntensity, colorDimmer);
-        }
-
-        universe[output.dmxChannel] = this.getByte(output, value);
-      }
-    });
-
-    // a channel held by a fader sends the value of the fader, the master dimmer included
     for (const dmxOverride of this.getOverrides()) {
       if (dmxOverride.universeUuid === universeUuid && dmxOverride.dmxChannel >= 0 && dmxOverride.dmxChannel < dmxUniverseSize) {
-        universe[dmxOverride.dmxChannel] = this.clampByte(dmxOverride.value);
+        held[dmxOverride.dmxChannel] = this.clampByte(dmxOverride.value);
       }
     }
 
-    return universe;
-  }
-
-  // the byte of a value of a channel the passed DMX channel carries: the coarse channel the highest one
-  private getByte(output: DmxOutputChannel, value: number): number {
-    const fineCount = (output.channel.channel.fineChannelAliases || []).length;
-
-    return Math.floor(value / Math.pow(256, fineCount - (output.fineIndex + 1))) % 256;
-  }
-
-  // How much the colors of a fixture with a virtual dimmer are dimmed when they are sent: by the virtual dimmer and by
-  // the master dimmer. Undefined for a fixture without a virtual dimmer, its colors are sent as they are.
-  private getColorDimmer(cachedFixture: CachedFixture, values: FixtureChannelValue[], masterDimmer: number): number {
-    const virtualDimmer = cachedFixture.channels.find((channel) => channel.name === FixtureService.virtualDimmerChannelName);
-
-    if (!virtualDimmer) {
-      return undefined;
-    }
-
-    const value = values.find(
-      (candidate) =>
-        candidate.channelName === FixtureService.virtualDimmerChannelName && candidate.profileUuid === cachedFixture.profile.uuid
-    );
-
-    return (value ? this.fixtureService.getDimmerBrightnessOfValue(virtualDimmer, value.value) : 0) * masterDimmer;
+    return held;
   }
 
   // A value giving the brightness on the passed capability, dimmed by the factor within the range of its capability

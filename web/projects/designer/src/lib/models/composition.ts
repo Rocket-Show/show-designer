@@ -3,6 +3,11 @@ import { readProjectNumber } from './project-number';
 import { ScenePlaybackRegion } from './scene-playback-region';
 import { Track } from './track';
 
+// A number of beats of a time signature as a whole number of at least 1, nothing for none
+export function wholeBeats(value: number): number {
+  return typeof value === 'number' && isFinite(value) ? Math.max(1, Math.round(value)) : value;
+}
+
 export class Composition {
   public uuid: string;
   public name: string;
@@ -56,8 +61,10 @@ export class Composition {
     // a composition saved without a tempo (or with none above 0) plays at 120, like the engine plays it
     const beatsPerMinute = readProjectNumber(data.beatsPerMinute);
     this.beatsPerMinute = beatsPerMinute > 0 ? beatsPerMinute : 120;
-    this.timeSignatureUpper = readProjectNumber(data.timeSignatureUpper);
-    this.timeSignatureLower = readProjectNumber(data.timeSignatureLower);
+    // a time signature counts whole beats (the lighting engine refuses any other one): a fraction typed in earlier is
+    // rounded
+    this.timeSignatureUpper = wholeBeats(readProjectNumber(data.timeSignatureUpper));
+    this.timeSignatureLower = wholeBeats(readProjectNumber(data.timeSignatureLower));
     this.snapToGrid = data.snapToGrid;
 
     // never guess again (and overwrite), when a composition is loaded

@@ -9,6 +9,7 @@ import { profiles as conformanceProfiles } from '../../../conformance/index';
 import { CachedFixtureCapability } from '../models/cached-fixture-capability';
 import { CachedFixtureChannel } from '../models/cached-fixture-channel';
 import { EffectCurve } from '../models/effect-curve';
+import { EffectPixel } from '../models/effect-pixel';
 import { Fixture } from '../models/fixture';
 import { FixtureCapability, FixtureCapabilityColor, FixtureCapabilityType } from '../models/fixture-capability';
 import { FanStop } from '../models/fan-stop';
@@ -611,6 +612,15 @@ describe('PresetService editing presets', () => {
     expect(service.channelIsDrivenByEffect(move, cachedChannel('par-1', 'Dimmer'), 'test/rgb-par')).toBe(false);
   });
 
+  it('knows the colors of the pixels a pixel effect of a preset lights', () => {
+    const glow = preset('move');
+    glow.effects = [new EffectPixel({ uuid: 'chase' })];
+
+    expect(service.channelIsDrivenByEffect(glow, cachedChannel('par-1', 'Red'), 'test/rgb-par')).toBe(true);
+    expect(service.channelIsDrivenByEffect(glow, cachedChannel('par-1', 'Blue'), 'test/rgb-par')).toBe(true);
+    expect(service.channelIsDrivenByEffect(glow, cachedChannel('par-1', 'Dimmer'), 'test/rgb-par')).toBe(false);
+  });
+
   it('leaves a channel to the step being edited, when the step silences the effect driving it', () => {
     const move = preset('move');
     move.effects = [new EffectCurve({ uuid: 'pan', capabilities: [{ type: 'Pan' }] })];
@@ -833,22 +843,6 @@ describe('PresetService positions, blades and pulses', () => {
     return fixtureService.getCachedChannels(profile, profile.modes[0], null);
   }
 
-  it('points a channel at degrees, at a spot only with a fixture to place, and only on the profile named', () => {
-    const [pan] = channelsOf({ Pan: { capability: { type: 'Pan', angleStart: '0deg', angleEnd: '540deg' } } });
-    const degrees = new FixtureCapabilityValue({ type: 'Pan', valueDegrees: 135 });
-    const aimed = new FixtureCapabilityValue({ type: 'Pan', aimX: 0, aimY: 0, aimZ: 0 });
-    const placement = { position: [0, 405.4, 0], rotation: [0, 0, 0] };
-
-    expect(service.getCapabilityChannelValue(degrees, pan, pan.capabilities[0])).toBe(191.25);
-    expect(service.getCapabilityChannelValue(aimed, pan, pan.capabilities[0])).toBeUndefined();
-    expect(service.getPanTiltChannelValue(aimed, pan, 'profile', new Preset(), { fixtureIndex: 0, fixtureCount: 1, placement })).toBe(
-      127.5
-    );
-
-    degrees.profileUuid = 'other';
-    expect(service.getPanTiltChannelValue(degrees, pan, 'profile', new Preset(), undefined)).toBeUndefined();
-  });
-
   it('keeps the values of each blade apart, and puts a whole value in place of the one it had', () => {
     const step = new PresetStep({ uuid: 'step' });
 
@@ -869,6 +863,87 @@ describe('PresetService positions, blades and pulses', () => {
     expect(
       step.fixtureCapabilityValues.filter((value) => value.type === FixtureCapabilityType.Pan).map((value) => value.valueDegrees)
     ).toEqual([30]);
+  });
+
+  it('drives a channel by the program, the action, the angle or the shake a value names, on the profile it names', () => {
+    const [programs, control, rotation, wheel, dimmer] = channelsOf({
+      Programs: {
+        capabilities: [
+          { dmxRange: [0, 9], type: 'NoFunction' },
+          { dmxRange: [10, 39], type: 'Effect', effectName: 'Auto 1', speedStart: 'slow', speedEnd: 'fast' },
+          { dmxRange: [40, 69], type: 'Effect', effectName: 'Auto 2' },
+          { dmxRange: [70, 99], type: 'Effect', effectName: 'Sound 1', soundControlled: true },
+        ],
+      },
+      Control: {
+        capabilities: [
+          { dmxRange: [0, 9], type: 'NoFunction' },
+          { dmxRange: [10, 19], type: 'Maintenance', comment: 'Reset pan/tilt' },
+          { dmxRange: [20, 29], type: 'Maintenance', comment: 'Lamp on', hold: '3s' },
+          { dmxRange: [30, 39], type: 'Maintenance', comment: ' Reset ', hold: '500ms' },
+          { dmxRange: [40, 255], type: 'Maintenance' },
+        ],
+      },
+      Rotation: {
+        capabilities: [
+          { dmxRange: [0, 127], type: 'WheelSlotRotation', wheel: 'Gobo 1', speedStart: 'fast CCW', speedEnd: 'fast CW' },
+          { dmxRange: [128, 255], type: 'WheelSlotRotation', wheel: 'Gobo 1', angleStart: '0deg', angleEnd: '360deg' },
+        ],
+      },
+      Gobo: {
+        capabilities: [
+          { dmxRange: [0, 9], type: 'WheelSlot', slotNumber: 1 },
+          { dmxRange: [10, 59], type: 'WheelShake', slotNumber: 2, shakeSpeedStart: 'slow', shakeSpeedEnd: 'fast' },
+        ],
+      },
+      Dimmer: { capability: { type: 'Intensity' } },
+    });
+    const value = (data: any) => new FixtureCapabilityValue(data);
+
+    // a program at its speed, and one sound controlled
+    expect(
+      service.getPositionedChannelValue(value({ type: 'Effect', programNumber: 1, valuePercentage: 0.5 }), programs, 'profile')
+    ).toBeCloseTo(24.5, 9);
+    expect(
+      service.getPositionedChannelValue(
+        value({ type: 'Effect', programNumber: 1, soundControlled: true, valuePercentage: 0.5 }),
+        programs,
+        'profile'
+      )
+    ).toBe(84);
+
+    // a maintenance action on the channel doing it, none without an action or on a channel without it
+    expect(service.getPositionedChannelValue(value({ type: 'Maintenance', maintenanceAction: 'reset' }), control, 'profile')).toBe(34);
+    expect(service.getPositionedChannelValue(value({ type: 'Maintenance' }), control, 'profile')).toBeUndefined();
+    expect(
+      service.getPositionedChannelValue(value({ type: 'Maintenance', maintenanceAction: 'reset' }), dimmer, 'profile')
+    ).toBeUndefined();
+
+    // a wheel turned to an angle and held there
+    const angle = service.getPositionedChannelValue(
+      value({ type: 'WheelSlotRotation', valueDegrees: 180, wheel: 'Gobo 1' }),
+      rotation,
+      'profile'
+    );
+    expect(angle).toBeGreaterThan(128);
+    expect(angle).toBeLessThan(255);
+
+    // a gobo shaking, at its speed
+    expect(
+      service.getPositionedChannelValue(value({ type: 'WheelShake', valuePercentage: 1, wheel: 'Gobo', slotNumber: 2 }), wheel, 'profile')
+    ).toBe(59);
+
+    // no percentage: nothing to position; another profile: not this channel
+    expect(
+      service.getPositionedChannelValue(value({ type: 'WheelShake', wheel: 'Gobo', slotNumber: 2 }), wheel, 'profile')
+    ).toBeUndefined();
+    expect(
+      service.getPositionedChannelValue(
+        value({ type: 'Effect', programNumber: 1, valuePercentage: 0.5, profileUuid: 'other' }),
+        programs,
+        'profile'
+      )
+    ).toBeUndefined();
   });
 
   it('shows the pulse of an iris and the shake of a gobo over the rest of their channel, whatever order they come in', () => {
@@ -970,5 +1045,77 @@ describe('PresetService switching values off and on', () => {
     // without a step being edited, there is none
     service.selectedStep = undefined;
     expect(service.hasActiveChannelValue('Dimmer', 'profile')).toBe(false);
+  });
+});
+
+// How many steps the chase of a preset takes (see fan): two pars and a twin of the first one, patched on its address,
+// which is the same lamp and takes the same step
+describe('PresetService counting the steps of a chase', () => {
+  let presetService: PresetService;
+  let project: Project;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    presetService = TestBed.inject(PresetService);
+    project = new Project({
+      fixtures: [
+        { uuid: 'par-1', dmxUniverseUuid: 'front', dmxFirstChannel: 0 },
+        { uuid: 'par-1-twin', dmxUniverseUuid: 'front', dmxFirstChannel: 0 },
+        { uuid: 'par-2', dmxUniverseUuid: 'front', dmxFirstChannel: 10 },
+      ],
+      presetFixtures: [{ fixtureUuid: 'par-1' }, { fixtureUuid: 'par-1-twin' }, { fixtureUuid: 'par-2' }],
+    });
+    TestBed.inject(ProjectService).project = project;
+  });
+
+  function chase(fixtureUuids: string[], useGlobalFixtureOrder = true): Preset {
+    const preset = new Preset();
+    preset.useGlobalFixtureOrder = useGlobalFixtureOrder;
+    preset.fixtures = fixtureUuids.map((fixtureUuid) => new PresetFixture({ fixtureUuid }));
+    return preset;
+  }
+
+  it('takes a step for each fixture, in the order of the project or of the preset', () => {
+    expect(presetService.getPresetFixtureCount(chase(['par-2', 'par-1']))).toBe(2);
+    expect(presetService.getPresetFixtureCount(chase(['par-2', 'par-1'], false))).toBe(2);
+    expect(presetService.getPresetFixtureCount(chase(['par-2']))).toBe(1);
+    expect(presetService.getPresetFixtureCount(chase([]))).toBe(0);
+  });
+
+  it('takes one step for the fixtures on the same address, and one for each pixel of a fixture', () => {
+    expect(presetService.getPresetFixtureCount(chase(['par-1', 'par-1-twin', 'par-2']))).toBe(2);
+    expect(presetService.getPresetFixtureCount(chase(['par-1', 'par-1-twin', 'par-2'], false))).toBe(2);
+
+    const pixels = new Preset();
+    pixels.fixtures = ['1', '2'].map((pixelKey) => new PresetFixture({ fixtureUuid: 'par-2', pixelKey }));
+    project.presetFixtures.push(...pixels.fixtures.map((fixture) => new PresetFixture(fixture)));
+    expect(presetService.getPresetFixtureCount(pixels)).toBe(2);
+  });
+
+  it('counts again once anything it is counted from changed', () => {
+    const preset = chase(['par-1', 'par-1-twin', 'par-2']);
+    expect(presetService.getPresetFixtureCount(preset)).toBe(2);
+
+    // the twin patched to an address of its own
+    project.fixtures[1].dmxFirstChannel = 20;
+    expect(presetService.getPresetFixtureCount(preset)).toBe(3);
+
+    // a fixture taken out of the preset, the order of the preset changed, and the one of the project
+    preset.fixtures.pop();
+    expect(presetService.getPresetFixtureCount(preset)).toBe(2);
+    preset.useGlobalFixtureOrder = false;
+    expect(presetService.getPresetFixtureCount(preset)).toBe(2);
+    preset.useGlobalFixtureOrder = true;
+    project.presetFixtures.reverse();
+    expect(presetService.getPresetFixtureCount(preset)).toBe(2);
+
+    // another universe is another address
+    project.fixtures[0].dmxUniverseUuid = 'back';
+    project.fixtures[1].dmxFirstChannel = 0;
+    expect(presetService.getPresetFixtureCount(preset)).toBe(2);
   });
 });

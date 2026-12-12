@@ -151,9 +151,10 @@
       "hidden-hint": "Il palco non viene renderizzato mentre l'anteprima è nascosta.",
       "glow-off": "Disattiva l'alone delle luci per risparmiare prestazioni",
       "glow-on": "Attiva l'alone delle luci",
-      "engine-compare": "Confronta il motore condiviso che riproduce l'anteprima con il motore TypeScript",
-      "engine-same": "Il motore condiviso e il motore TypeScript concordano entro 1: {{values}} valori in {{frames}} fotogrammi",
-      "engine-differs": "{{count}} valori su {{values}} differiscono di più di 1 tra il motore condiviso e il motore TypeScript (vedi la console)",
+      "engine-missing": "Il motore delle luci non è stato caricato",
+      "engine-missing-hint": "Il palco resta buio: questo browser non può eseguirlo, oppure non è stato possibile scaricarlo. Ricarica la pagina oppure aggiorna il browser.",
+      "engine-unplayable": "L'anteprima non può riprodurre questo progetto",
+      "engine-unplayable-hint": "Il palco resta buio. Per favore contatta il nostro supporto nel menu Aiuto.",
       "ai": "Anteprima dell'IA",
       "ai-not-added": "Non ancora nel tuo progetto"
     },

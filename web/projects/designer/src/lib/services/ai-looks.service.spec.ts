@@ -20,7 +20,10 @@ import { Composition } from '../models/composition';
 import { GoboPatternChoice } from '../models/gobo-pattern-choice';
 import { Project } from '../models/project';
 import { goboCatalog } from '../preview/models/gobo';
+import { LightingEngine } from '../engine/lighting-engine';
+import { sharedEngine } from '../engine-conformance.spec';
 import { AiLooksService } from './ai-looks.service';
+import { EnginePreviewService } from './engine-preview.service';
 import { FixtureService } from './fixture.service';
 import { PresetService } from './preset.service';
 import { PreviewService } from './preview.service';
@@ -52,6 +55,12 @@ const nothing: Omit<AiPreset, 'id' | 'name' | 'groups'> = {
 };
 
 describe('AiLooksService', () => {
+  // the lighting engine (engine.wasm), which plays the looks on the stage; the specs which look at the light need it
+  let engine: LightingEngine;
+
+  beforeAll(async () => {
+    engine = await sharedEngine();
+  });
   let service: AiLooksService;
   let projectService: ProjectService;
   let fixtureService: FixtureService;
@@ -150,8 +159,19 @@ describe('AiLooksService', () => {
     );
   }
 
-  // the value of a channel of a fixture (or one of its pixels) while the selected scenes play
+  // the value of a channel of a fixture (or one of its pixels) while the selected scenes play, played by the engine
   function channelValue(fixtureUuid: string, channelName: string, timeMillis = 0, pixelKey?: string): number {
+    if (!engine) {
+      pending('engine.wasm is not built (web/engine/build.sh)');
+    }
+
+    const engineService = TestBed.inject(EnginePreviewService);
+    if (!engineService.playing) {
+      engineService.useEngine(engine);
+    }
+    // (what the spec changed in the project since the last frame)
+    engineService.invalidate();
+
     const values = previewService.getChannelValues(timeMillis, previewService.getPresets(timeMillis));
     const part = fixtureService.cachedFixtures.find(
       (cachedFixture) => cachedFixture.fixture.uuid === fixtureUuid && (cachedFixture.pixel?.key ?? undefined) === pixelKey

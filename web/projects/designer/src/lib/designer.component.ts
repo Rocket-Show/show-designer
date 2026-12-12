@@ -147,21 +147,7 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     this.configService.hardwarePromo = value;
   }
 
-  // Play the preview with the shared lighting engine (engine.wasm) instead of the TypeScript engine, where it can play
-  // the project (see EnginePreviewService). Off by default.
-  @Input()
-  set sharedEngine(value: boolean) {
-    this.enginePreviewService.setOn(value === true);
-  }
-
-  // the preview offers to compare the shared lighting engine with the TypeScript engine (see
-  // ConfigService.engineComparison)
-  @Input()
-  set engineComparison(value: boolean) {
-    this.configService.engineComparison = value === true;
-  }
-
-  // where engine.wasm is loaded from (see ConfigService.engineUrl)
+  // where engine.wasm is loaded from (see ConfigService.engineUrl): the host serves it
   @Input()
   set engineUrl(value: string) {
     this.configService.engineUrl = value || this.configService.engineUrl;
@@ -250,6 +236,9 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   }
 
   ngOnInit() {
+    // the lighting engine, which plays the preview and the DMX output (from where the host serves it, see engineUrl)
+    this.enginePreviewService.load();
+
     this.hardwarePromoService.countSession();
 
     if (localStorage.getItem('language')) {

@@ -431,6 +431,29 @@ describe('pixel patterns', () => {
     expect(samplePixelPattern(settings('fireworks'), 0.5, pixel(3, 10))).toEqual([0, 0]);
     expect(pixelPatterns).toContain('fire');
   });
+
+  it('fills a meter and draws a scope from the audio it follows, a curve without audio', () => {
+    // a stand-in for the audio of the moment: half as loud, the bands louder to the top, and quieter further back
+    const audio: any = { level: () => 0.5, band: (band: number) => band / 15, levelAgo: (frames: number) => Math.max(0, 1 - frames / 100) };
+    const meter = settings('meter');
+
+    // a bar filled up to how loud it is
+    const bar = Array.from({ length: 10 }, (_, column) => samplePixelPattern(meter, 0, pixel(column, 10), audio)[1]);
+    expect(bar[0]).toBe(1);
+    expect(bar[9]).toBe(0);
+    // a matrix with a column for each band: the bands up to the right fill it higher
+    const low = samplePixelPattern(meter, 0, pixel(0, 16, 2, 4), audio)[1];
+    const high = samplePixelPattern(meter, 0, pixel(15, 16, 2, 4), audio)[1];
+    expect(high).toBeGreaterThan(low);
+    // without audio a curve fills it
+    expect(samplePixelPattern(meter, 0.25, pixel(0, 10))[1]).toBeGreaterThan(0);
+
+    // the scope: the newest at the end it runs to, quieter further back
+    const scope = settings('scope', { size: 0 });
+    const newest = samplePixelPattern(scope, 0, pixel(9, 10), audio)[0];
+    const oldest = samplePixelPattern(scope, 0, pixel(0, 10), audio)[0];
+    expect(newest).toBeGreaterThan(oldest);
+  });
 });
 
 describe('pixel math', () => {
