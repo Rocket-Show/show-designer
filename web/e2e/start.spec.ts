@@ -27,10 +27,13 @@ test.describe('Starting the designer', () => {
     await expect(designer.panel('Fixtures').getByRole('link', { name: 'Add new fixtures to the project' })).toBeVisible();
 
     await expect(designer.masterDimmer).toHaveValue('100');
-    await expect(page.getByText('Create a composition to synchronize the scenes')).toBeVisible();
+    // the timeline starts folded down to its toolbar, which adds the first composition
+    await expect(page.getByText('Create a composition to synchronize the scenes')).toBeHidden();
+    await expect(page.getByRole('link', { name: 'Add a composition to sync the scenes to' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open: Timeline', exact: true })).toBeVisible();
 
     // each panel can be folded with the arrows in the gutters next to it
-    for (const panel of ['Scenes', 'Presets', '3D preview', 'Preset editor', 'Fixtures', 'Master dimmer', 'Timeline']) {
+    for (const panel of ['Scenes', 'Presets', '3D preview', 'Preset editor', 'Fixtures', 'Master dimmer']) {
       await expect(page.getByRole('button', { name: 'Fold: ' + panel, exact: true }).first()).toBeVisible();
     }
 

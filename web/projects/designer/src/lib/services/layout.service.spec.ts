@@ -9,11 +9,16 @@ describe('LayoutService', () => {
     localStorage.removeItem('designerLayout');
   });
 
-  it('opens everything at first', () => {
+  it('opens everything but the timeline at first, which shows its toolbar until a composition is added', () => {
     const service = new LayoutService();
 
-    expect(service.folded).toEqual([]);
+    expect(service.folded).toEqual(['timeline']);
     expect(service.layout).toBe('default');
+
+    // the same when the layout is picked again
+    service.applyLayout('stage');
+    service.applyLayout('default');
+    expect(service.folded).toEqual(['timeline']);
   });
 
   it('folds and opens panels, and forgets the layout picked before', () => {
@@ -25,9 +30,12 @@ describe('LayoutService', () => {
     service.toggle('timeline');
 
     expect(service.isFolded('presets')).toBe(true);
-    expect(service.isFolded('timeline')).toBe(true);
+    expect(service.isFolded('timeline')).toBe(false);
     expect(service.layout).toBeUndefined();
     expect(changes).toBe(2);
+
+    service.toggle('timeline');
+    expect(service.isFolded('timeline')).toBe(true);
 
     service.open(['presets', 'timeline']);
 
@@ -80,10 +88,10 @@ describe('LayoutService', () => {
     expect(next.getSizes(['scenes', 'preview'])).toEqual([30, 70]);
   });
 
-  it('starts with everything open, if the stored layout cannot be read', () => {
+  it('starts with the default layout, if the stored layout cannot be read', () => {
     localStorage.setItem('designerLayout', '{broken');
 
-    expect(new LayoutService().folded).toEqual([]);
+    expect(new LayoutService().folded).toEqual(['timeline']);
   });
 
   it('knows when the screen is as small as a phone, and when it no longer is', () => {

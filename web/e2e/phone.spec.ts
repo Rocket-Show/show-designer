@@ -64,7 +64,7 @@ test.describe('On a phone', () => {
     await designer.pickHue(240);
     await expect(designer.editTarget).toHaveText('New Preset');
 
-    await page.getByRole('link', { name: 'Create a composition to synchronize the scenes' }).click();
+    await page.getByRole('link', { name: 'Add a composition to sync the scenes to' }).click();
     const settings = designer.dialog('Timed by');
     await settings.getByRole('textbox').first().fill('Opener');
     await settings.getByRole('combobox').selectOption({ label: 'Its own clock (no audio)' });

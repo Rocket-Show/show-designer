@@ -2,7 +2,7 @@ import { Designer, expect, test } from './designer';
 
 // a composition which plays the scenes on their own clock
 async function addComposition(designer: Designer, name: string) {
-  await designer.page.getByRole('link', { name: 'Create a composition to synchronize the scenes' }).click();
+  await designer.page.getByRole('link', { name: 'Add a composition to sync the scenes to' }).click();
   // (its title is the name of the composition)
   const settings = designer.dialog('Timed by');
   await settings.getByRole('textbox').first().fill(name);
