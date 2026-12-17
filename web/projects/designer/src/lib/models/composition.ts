@@ -8,6 +8,12 @@ export function wholeBeats(value: number): number {
   return typeof value === 'number' && isFinite(value) ? Math.max(1, Math.round(value)) : value;
 }
 
+// Whether a composition plays at a tempo of its own (see Composition.ownTempo): the ones saved before it could follow
+// the project, and the ones which don't say, do
+export function hasOwnTempo(composition: Composition): boolean {
+  return !!composition && composition.ownTempo !== false;
+}
+
 export class Composition {
   public uuid: string;
   public name: string;
@@ -20,6 +26,11 @@ export class Composition {
   public audioFileInLibrary = false;
 
   public beatsPerMinute = 120;
+
+  // The composition plays at a tempo of its own (beatsPerMinute), else at the one of the project. beatsPerMinute then
+  // holds a copy of the tempo of the project (see TimelineService.setBeatsPerMinute), which is all the hosts and the
+  // lighting engine read.
+  public ownTempo = true;
   public timeSignatureUpper = 4;
   public timeSignatureLower = 4;
 
@@ -61,6 +72,8 @@ export class Composition {
     // a composition saved without a tempo (or with none above 0) plays at 120, like the engine plays it
     const beatsPerMinute = readProjectNumber(data.beatsPerMinute);
     this.beatsPerMinute = beatsPerMinute > 0 ? beatsPerMinute : 120;
+    // the compositions saved before there was a choice played at a tempo of their own
+    this.ownTempo = data.ownTempo !== false;
     // a time signature counts whole beats (the lighting engine refuses any other one): a fraction typed in earlier is
     // rounded
     this.timeSignatureUpper = wholeBeats(readProjectNumber(data.timeSignatureUpper));

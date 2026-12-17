@@ -6,3 +6,9 @@
   font-size: 0.8rem;
   opacity: 0.7;
 }
+
+/* the own tempo of the composition selected: shown, set in the settings of the composition */
+.tl-tempo-own {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -1,7 +1,7 @@
 import { CompositionHold } from './composition-hold';
 import { GoboPatternChoice } from './gobo-pattern-choice';
 import { DmxOverride } from './dmx-override';
-import { Composition } from './composition';
+import { Composition, hasOwnTempo } from './composition';
 import { Fixture } from './fixture';
 import { Folder } from './folder';
 import { FixtureProfile } from './fixture-profile';
@@ -154,6 +154,13 @@ export class Project {
     if (data.compositions) {
       for (const composition of data.compositions) {
         this.compositions.push(new Composition(composition));
+      }
+    }
+
+    // a composition without a tempo of its own plays at the one of the project (see Composition.ownTempo)
+    for (const composition of this.compositions) {
+      if (!hasOwnTempo(composition)) {
+        composition.beatsPerMinute = this.beatsPerMinute;
       }
     }
 

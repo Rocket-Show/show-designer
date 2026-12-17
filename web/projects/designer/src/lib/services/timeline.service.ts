@@ -4,7 +4,7 @@ import { Observable, Subject, Subscription, timer } from 'rxjs';
 import { map } from 'rxjs/operators';
 import WaveSurfer from 'wavesurfer.js';
 import { guess } from 'web-audio-beat-detector';
-import { Composition } from '../models/composition';
+import { Composition, hasOwnTempo } from '../models/composition';
 import { Project } from '../models/project';
 import { CompositionHold } from '../models/composition-hold';
 import { CompositionMarker } from '../models/composition-marker';
@@ -205,12 +205,12 @@ export class TimelineService {
     return this.timelineStateService.selectedComposition;
   }
 
-  // The tempo playing, in beats per minute: the one of the composition selected, else the one of the project (see
-  // Project.beatsPerMinute). The effects and the steps set in beats follow it.
+  // The tempo playing, in beats per minute: the one of the composition selected, if it has one of its own, else the one
+  // of the project (see Project.beatsPerMinute). The effects and the steps set in beats follow it.
   get beatsPerMinute(): number {
     const composition = this.selectedComposition;
 
-    if (composition && composition.beatsPerMinute > 0) {
+    if (hasOwnTempo(composition) && composition.beatsPerMinute > 0) {
       return composition.beatsPerMinute;
     }
 
@@ -219,7 +219,8 @@ export class TimelineService {
     return project && project.beatsPerMinute > 0 ? project.beatsPerMinute : Project.defaultBeatsPerMinute;
   }
 
-  // Set the tempo: of the composition selected, else of the project. One outside the range taken is left out (false).
+  // Set the tempo: of the composition selected, if it has one of its own, else of the project, and of the compositions
+  // which follow it. One outside the range taken is left out (false).
   setBeatsPerMinute(value: number): boolean {
     if (typeof value !== 'number' || !(value >= TimelineService.minBeatsPerMinute && value <= TimelineService.maxBeatsPerMinute)) {
       return false;
@@ -228,17 +229,33 @@ export class TimelineService {
     const beatsPerMinute = Math.round(value * 100) / 100;
     const composition = this.selectedComposition;
 
-    if (composition) {
+    if (hasOwnTempo(composition)) {
       composition.beatsPerMinute = beatsPerMinute;
-      // the bars of a musical grid move with it
-      this.updateGrid();
     } else if (this.projectService.project) {
       this.projectService.project.beatsPerMinute = beatsPerMinute;
+      this.followProjectTempo();
     } else {
       return false;
     }
 
+    if (composition) {
+      // the bars of a musical grid move with it
+      this.updateGrid();
+    }
+
     return true;
+  }
+
+  // The compositions without a tempo of their own take the one of the project (the hosts and the lighting engine read
+  // the tempo of a composition only)
+  followProjectTempo() {
+    const project = this.projectService.project;
+
+    for (const composition of (project && project.compositions) || []) {
+      if (!hasOwnTempo(composition)) {
+        composition.beatsPerMinute = project.beatsPerMinute;
+      }
+    }
   }
 
   set selectedComposition(selectedComposition: Composition) {
@@ -1237,8 +1254,9 @@ export class TimelineService {
           }
 
           // try guessing the bpm and offset from the file, if necessary
-          if (this.selectedComposition.tempoGuessed) {
-            // we already guessed the BPM of this file --> don't do it again
+          if (this.selectedComposition.tempoGuessed || !hasOwnTempo(this.selectedComposition)) {
+            // we already guessed the BPM of this file, or the composition plays at the tempo of the project --> don't
+            // guess
             this.loadingAudioFile = false;
           } else {
             // we have not yet guessed the BPM --> do it now

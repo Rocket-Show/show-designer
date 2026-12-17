@@ -1732,13 +1732,39 @@ describe('TimelineService keeping the tempo', () => {
     expect(changes).toHaveBeenCalled();
   });
 
-  it('is set on the project without a composition', () => {
+  it('is set on the project without a composition, and on the compositions which follow it', () => {
     service.selectedComposition = undefined;
+    projectService.project.compositions[1].ownTempo = false;
 
     expect(service.setBeatsPerMinute(87.456)).toBe(true);
 
     expect(projectService.project.beatsPerMinute).toBe(87.46);
-    expect(projectService.project.compositions.map((composition) => composition.beatsPerMinute)).toEqual([120, 120]);
+    expect(projectService.project.compositions.map((composition) => composition.beatsPerMinute)).toEqual([120, 87.46]);
+  });
+
+  it('is the one of the project for a composition without a tempo of its own, which sets it there', () => {
+    const changes = jasmine.createSpy('changes');
+    service.detectChanges.subscribe(changes);
+    const [own, follows] = projectService.project.compositions;
+    follows.ownTempo = false;
+    projectService.project.beatsPerMinute = 90;
+    service.selectedComposition = follows;
+
+    expect(service.beatsPerMinute).toBe(90);
+
+    expect(service.setBeatsPerMinute(100)).toBe(true);
+
+    expect(projectService.project.beatsPerMinute).toBe(100);
+    expect(follows.beatsPerMinute).toBe(100);
+    expect(own.beatsPerMinute).toBe(120);
+    // the bars of its musical grid move with it
+    expect(changes).toHaveBeenCalled();
+  });
+
+  it('follows the project with no project', () => {
+    projectService.project = undefined;
+
+    expect(() => service.followProjectTempo()).not.toThrow();
   });
 
   it('leaves out a tempo which is none, or outside of what can be set', () => {

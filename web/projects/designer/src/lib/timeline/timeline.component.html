@@ -3,7 +3,14 @@
     <!-- the toolbar is all that is left of a folded timeline: playing and the time still work -->
     <div class="tl-toolbar d-flex" [class.pb-3]="!folded">
       <div class="d-flex mr-3 my-auto" style="float: left">
-        <a href="#" class="btn btn-secondary m-0 p-1 mr-3" (click)="addComposition(); (false)"
+        <a
+          href="#"
+          class="btn btn-secondary m-0 p-1 mr-3"
+          (click)="addComposition(); (false)"
+          popover="{{ 'designer.timeline.add-composition' | translate }}"
+          container="body"
+          placement="top"
+          triggers="mouseenter:mouseleave"
           ><i class="fa fa-plus-circle fa-fw" aria-hidden="true"></i
         ></a>
 
@@ -68,31 +75,40 @@
         } }
       </div>
 
-      <!-- the tempo: of the composition selected, else of the project -->
-      <lib-timeline-tempo class="my-auto mr-3"></lib-timeline-tempo>
-
       @if (timelineService.selectedComposition) {
-      <div class="d-flex w-100">
+      <div class="d-flex flex-grow-1">
         @if (timelineService.duration) {
-        <div class="my-auto mr-3">
+        <div class="my-auto mr-3 tl-time">
           <span #timeLabel style="width: 78px; text-align: left; display: inline-block; margin-left: 5px">{{
             timelineService.currentTime
           }}</span>
           <span style="display: inline-block"></span>- {{ timelineService.duration }}
         </div>
         }
-        <div class="my-auto mr-3 ml-auto" style="float: left">
-          <i (click)="timelineService.applyZoom(timelineService.zoom - 20)" class="fa fa-search-minus mr-3" aria-hidden="true"></i>
-          <mv-slider
-            style="width: 80px"
-            [tooltip]="'hide'"
-            [value]="timelineService.zoom"
-            [min]="0"
-            [max]="200"
-            [step]="20"
-            (change)="timelineService.applyZoom($event.newValue)"
-          ></mv-slider>
-          <i (click)="timelineService.applyZoom(timelineService.zoom + 20)" class="fa fa-search-plus ml-3" aria-hidden="true"></i>
+        <!-- the zoom (also Ctrl or Cmd and the mouse wheel over the tracks) -->
+        <div class="btn-group my-auto mr-3 ml-auto" role="group">
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1 tl-zoom-out"
+            [class.disabled]="timelineService.zoom <= 0"
+            (click)="timelineService.applyZoom(timelineService.zoom - 20); (false)"
+            popover="{{ 'designer.timeline.zoom-out' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-search-minus" aria-hidden="true"></i
+          ></a>
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1 tl-zoom-in"
+            [class.disabled]="timelineService.zoom >= 200"
+            (click)="timelineService.applyZoom(timelineService.zoom + 20); (false)"
+            popover="{{ 'designer.timeline.zoom-in' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-search-plus" aria-hidden="true"></i
+          ></a>
         </div>
         <!-- the exact start and end of the selected scene -->
         @if (timelineService.selectedPlaybackRegion) {
@@ -183,6 +199,9 @@
         ></a>
       </div>
       }
+
+      <!-- the tempo, at the very right: of the composition selected, else of the project -->
+      <lib-timeline-tempo class="my-auto ml-auto pl-3"></lib-timeline-tempo>
     </div>
 
     @if (!folded && timelineService.loadingAudioFile) {

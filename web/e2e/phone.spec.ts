@@ -65,9 +65,9 @@ test.describe('On a phone', () => {
     await expect(designer.editTarget).toHaveText('New Preset');
 
     await page.getByRole('link', { name: 'Create a composition to synchronize the scenes' }).click();
-    const settings = designer.dialog('Synchronization');
+    const settings = designer.dialog('Timed by');
     await settings.getByRole('textbox').first().fill('Opener');
-    await settings.getByRole('combobox').selectOption({ label: 'None' });
+    await settings.getByRole('combobox').selectOption({ label: 'Its own clock (no audio)' });
     await settings.getByRole('button', { name: 'OK' }).click();
     await expect(settings).toBeHidden();
     await expect(designer.timeline.getByText('Add track')).toBeVisible();
