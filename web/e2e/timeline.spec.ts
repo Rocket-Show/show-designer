@@ -4,9 +4,9 @@ import { Designer, expect, test } from './designer';
 async function addComposition(designer: Designer, name: string) {
   await designer.page.getByRole('link', { name: 'Create a composition to synchronize the scenes' }).click();
   // (its title is the name of the composition)
-  const settings = designer.dialog('Synchronization');
+  const settings = designer.dialog('Timed by');
   await settings.getByRole('textbox').first().fill(name);
-  await settings.getByRole('combobox').selectOption({ label: 'None' });
+  await settings.getByRole('combobox').selectOption({ label: 'Its own clock (no audio)' });
   await expect(settings.getByText('The scenes play on their own clock.')).toBeVisible();
   await settings.getByRole('button', { name: 'OK' }).click();
   await expect(settings).toBeHidden();

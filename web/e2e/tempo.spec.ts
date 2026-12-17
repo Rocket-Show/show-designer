@@ -52,9 +52,9 @@ test.describe('The tempo', () => {
 
     // a new composition starts at it with a tempo of its own, set in its settings: the field only shows it then
     await page.getByRole('link', { name: 'Create a composition to synchronize the scenes' }).click();
-    const settings = designer.dialog('Synchronization');
+    const settings = designer.dialog('Timed by');
     await settings.getByRole('textbox').first().fill('Opener');
-    await settings.getByRole('combobox').selectOption({ label: 'None' });
+    await settings.getByRole('combobox').selectOption({ label: 'Its own clock (no audio)' });
     await expect(settings.getByRole('checkbox', { name: 'Override project-wide tempo' })).toBeChecked();
     const ownTempo = settings.getByRole('textbox', { name: 'Tempo' });
     await expect(ownTempo).toHaveValue('96');
@@ -71,7 +71,7 @@ test.describe('The tempo', () => {
 
     // without a tempo of its own it plays at the one of the project, which the field sets for both
     await page.locator('lib-app-timeline a.btn:has(.fa-cog)').click();
-    const again = designer.dialog('Synchronization');
+    const again = designer.dialog('Timed by');
     await again.getByRole('checkbox', { name: 'Override project-wide tempo' }).uncheck({ force: true });
     await expect(again.getByText('Plays at the tempo of the project: 96 BPM')).toBeVisible();
     await again.getByRole('button', { name: 'OK' }).click();

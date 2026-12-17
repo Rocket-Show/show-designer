@@ -277,13 +277,13 @@ describe('CompositionSettingsComponent', () => {
     open();
 
     expect(element.querySelector('app-dropzone')).not.toBeNull();
-    expect(element.querySelector('p.text-muted')).toBeNull();
+    expect(element.querySelector('.composition-sync-hint').textContent).toContain('designer.timeline.composition-sync-type-audio-hint');
 
     chooseSyncType('none');
 
     expect(composition.syncType).toBe('none');
     expect(element.querySelector('app-dropzone')).toBeNull();
-    expect(element.querySelector('p.text-muted').textContent).toContain('designer.timeline.composition-sync-type-none-hint');
+    expect(element.querySelector('.composition-sync-hint').textContent).toContain('designer.timeline.composition-sync-type-none-hint');
   });
 
   it('shows the audio file picked, or that there is none yet', () => {
