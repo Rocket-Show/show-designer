@@ -192,6 +192,64 @@ describe('CompositionSettingsComponent', () => {
     }));
   });
 
+  describe('the time signature', () => {
+    const fields = (): HTMLInputElement[] => Array.from(element.querySelectorAll('.composition-time-signature'));
+
+    function openSettled() {
+      open();
+      tick();
+      fixture.detectChanges();
+    }
+
+    beforeEach(() => {
+      composition.timeSignatureUpper = 4;
+      composition.timeSignatureLower = 4;
+    });
+
+    it('is shown, and taken on OK', fakeAsync(() => {
+      openSettled();
+      expect(fields().map((field) => field.value)).toEqual(['4', '4']);
+
+      type(fields()[0], '3');
+      type(fields()[1], '8');
+      expect(composition.timeSignatureUpper).toBe(4);
+
+      okButton().click();
+
+      expect(composition.timeSignatureUpper).toBe(3);
+      expect(composition.timeSignatureLower).toBe(8);
+    }));
+
+    it('is taken in whole beats, as the lighting engine plays it', fakeAsync(() => {
+      openSettled();
+
+      type(fields()[0], '12.5');
+      type(fields()[1], '0');
+      okButton().click();
+
+      expect(composition.timeSignatureUpper).toBe(13);
+      expect(composition.timeSignatureLower).toBe(1);
+    }));
+
+    it('stays as it is for a field which holds no number', fakeAsync(() => {
+      openSettled();
+
+      type(fields()[0], 'many');
+      type(fields()[1], ' ');
+      okButton().click();
+
+      expect(composition.timeSignatureUpper).toBe(4);
+      expect(composition.timeSignatureLower).toBe(4);
+    }));
+
+    it('is there for a composition on its own clock as well', fakeAsync(() => {
+      composition.syncType = 'none';
+      openSettled();
+
+      expect(fields().length).toBe(2);
+    }));
+  });
+
   it('offers the names of the compositions of Rocket Show', fakeAsync(() => {
     TestBed.inject(TimelineService).externalCompositionsAvailable = true;
     open();

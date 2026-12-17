@@ -718,6 +718,8 @@
       "tap-hint": "Tap along to the beat to set the tempo.",
       "grid-offset": "Offset in milliseconds",
       "time-signature": "Time signature",
+      "time-signature-beats": "Beats per bar",
+      "time-signature-note": "Note value of a beat",
       "remove-region": "Remove selected region",
       "add-region": "Add new region",
       "remove-composition": "Remove composition",

@@ -718,6 +718,8 @@
       "tap-hint": "Tapez en rythme pour définir le tempo.",
       "grid-offset": "Décalage en millisecondes",
       "time-signature": "Signature rythmique",
+      "time-signature-beats": "Temps par mesure",
+      "time-signature-note": "Valeur de note d'un temps",
       "remove-region": "Supprimer la région sélectionnée",
       "add-region": "Ajouter une nouvelle région",
       "remove-composition": "Supprimer la composition",

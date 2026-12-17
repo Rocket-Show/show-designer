@@ -719,6 +719,8 @@
       "tap-hint": "Tippe im Takt mit, um das Tempo zu setzen.",
       "grid-offset": "Verzögerung in Millisekunden",
       "time-signature": "Taktangabe",
+      "time-signature-beats": "Schläge pro Takt",
+      "time-signature-note": "Notenwert eines Schlags",
       "remove-region": "Selektierte Region entfernen",
       "add-region": "Neue Region hinzufügen",
       "remove-composition": "Komposition entfernen",

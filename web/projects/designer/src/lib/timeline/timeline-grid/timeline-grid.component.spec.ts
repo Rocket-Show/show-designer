@@ -74,14 +74,15 @@ describe('TimelineGridComponent', () => {
 
   it('shows the grid of the composition', () => {
     expect(selects()[0].value).toBe('musical');
-    expect(textInputs().map((input) => input.value)).toEqual(['4', '4', '0']);
+    expect(textInputs().map((input) => input.value)).toEqual(['0']);
     expect(selects()[1].value).toBe('4');
     expect(snapToGrid().checked).toBe(true);
   });
 
-  // the tempo the bars follow is set in the settings of the composition
-  it('asks for the time signature only for a musical grid, and for no tempo', () => {
+  // the tempo and the time signature the bars follow are set in the settings of the composition
+  it('asks only for the grid, its resolution and offset for a musical one', () => {
     expect(element.textContent).not.toContain('designer.timeline.beats-per-minute');
+    expect(element.textContent).not.toContain('designer.timeline.time-signature');
 
     choose(selects()[0], 'time');
 
@@ -91,26 +92,22 @@ describe('TimelineGridComponent', () => {
   });
 
   it('leaves the composition alone until OK is pressed', () => {
-    type(textInputs()[0], '3');
+    type(textInputs()[0], '250');
     choose(selects()[0], 'time');
 
-    expect(composition.timeSignatureUpper).toBe(4);
+    expect(composition.gridOffsetMillis).toBe(0);
     expect(composition.gridType).toBe('musical');
   });
 
   it('puts the grid into the composition on OK and draws the timeline again', () => {
-    const [upper, lower, offset] = textInputs();
-    type(upper, '3');
-    type(lower, '8');
-    type(offset, '250');
+    type(textInputs()[0], '250');
     choose(selects()[1], '16');
     snapToGrid().click();
 
     button('designer.misc.ok').click();
 
     expect(composition.beatsPerMinute).toBe(120);
-    expect(composition.timeSignatureUpper).toBe(3);
-    expect(composition.timeSignatureLower).toBe(8);
+    expect(composition.timeSignatureUpper).toBe(4);
     expect(composition.gridOffsetMillis).toBe(250);
     expect(composition.gridResolution).toBe(16);
     expect(composition.snapToGrid).toBe(false);
@@ -118,21 +115,10 @@ describe('TimelineGridComponent', () => {
     expect(hide).toHaveBeenCalled();
   });
 
-  it('takes a time signature in whole beats', () => {
-    const [upper, lower] = textInputs();
-    type(upper, '12.5');
-    type(lower, '0');
-
-    button('designer.misc.ok').click();
-
-    expect(composition.timeSignatureUpper).toBe(13);
-    expect(composition.timeSignatureLower).toBe(1);
-  });
-
   // the fields hand out text: kept as such, the offset was added to the bars of the ruler
   // as a string and they were drawn far off
   it('counts the bars of the ruler from the offset typed in', () => {
-    type(textInputs()[2], '250');
+    type(textInputs()[0], '250');
     button('designer.misc.ok').click();
 
     expect(getRulerTicks(composition, 100, 0, 4500).filter((tick) => tick.label)).toEqual([
@@ -143,13 +129,10 @@ describe('TimelineGridComponent', () => {
   });
 
   it('keeps what is set, for a field which holds no number', () => {
-    const [upper, , offset] = textInputs();
-    type(upper, 'many');
-    type(offset, '');
+    type(textInputs()[0], '');
 
     button('designer.misc.ok').click();
 
-    expect(composition.timeSignatureUpper).toBe(4);
     expect(composition.gridOffsetMillis).toBe(0);
   });
 
@@ -161,20 +144,20 @@ describe('TimelineGridComponent', () => {
   });
 
   it('takes the grid with the enter key', () => {
-    type(textInputs()[0], '3');
+    type(textInputs()[0], '125');
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 
-    expect(composition.timeSignatureUpper).toBe(3);
+    expect(composition.gridOffsetMillis).toBe(125);
     expect(hide).toHaveBeenCalled();
   });
 
   it('closes without a change, when it is cancelled', () => {
-    type(textInputs()[0], '3');
+    type(textInputs()[0], '125');
 
     button('designer.misc.cancel').click();
 
-    expect(composition.timeSignatureUpper).toBe(4);
+    expect(composition.gridOffsetMillis).toBe(0);
     expect(redrawn).not.toHaveBeenCalled();
     expect(hide).toHaveBeenCalled();
   });

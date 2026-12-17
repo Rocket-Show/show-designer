@@ -718,6 +718,8 @@
       "tap-hint": "Pulsa al ritmo para fijar el tempo.",
       "grid-offset": "Desplazamiento en milisegundos",
       "time-signature": "Compás",
+      "time-signature-beats": "Pulsos por compás",
+      "time-signature-note": "Valor de nota de un pulso",
       "remove-region": "Eliminar región seleccionada",
       "add-region": "Añadir nueva región",
       "remove-composition": "Eliminar composición",

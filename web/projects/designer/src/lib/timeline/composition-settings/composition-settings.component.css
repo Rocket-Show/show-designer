@@ -6,3 +6,7 @@
 .composition-own-tempo {
   padding-top: calc(0.375rem + 1px);
 }
+
+.composition-time-signature {
+  width: 60px;
+}

@@ -6,7 +6,7 @@ import { DropzoneConfigInterface } from 'ngx-dropzone-wrapper';
 import { ToastrService } from 'ngx-toastr';
 import { Subject } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { Composition, hasOwnTempo } from '../../models/composition';
+import { Composition, hasOwnTempo, wholeBeats } from '../../models/composition';
 import { ConfigService } from '../../services/config.service';
 import { HardwarePromoService } from '../../services/hardware-promo.service';
 import { ProjectService } from '../../services/project.service';
@@ -39,6 +39,10 @@ export class CompositionSettingsComponent implements OnInit {
   public ownTempo = true;
   public tempo = '';
 
+  // the time signature as it is typed in the dialog
+  public timeSignatureUpper = '';
+  public timeSignatureLower = '';
+
   constructor(
     public bsModalRef: BsModalRef,
     private timelineService: TimelineService,
@@ -56,6 +60,8 @@ export class CompositionSettingsComponent implements OnInit {
   ngOnInit() {
     this.ownTempo = hasOwnTempo(this.composition);
     this.tempo = String(Math.round(this.composition.beatsPerMinute * 100) / 100);
+    this.timeSignatureUpper = String(this.composition.timeSignatureUpper);
+    this.timeSignatureLower = String(this.composition.timeSignatureLower);
     this.loadFiles();
 
     if (this.timelineService.externalCompositionsAvailable) {
@@ -90,8 +96,17 @@ export class CompositionSettingsComponent implements OnInit {
       this.composition.beatsPerMinute = this.projectService.project.beatsPerMinute;
     }
 
+    // in whole beats, as the lighting engine plays it; one which is no number leaves the one there
+    this.composition.timeSignatureUpper = CompositionSettingsComponent.beats(this.timeSignatureUpper, this.composition.timeSignatureUpper);
+    this.composition.timeSignatureLower = CompositionSettingsComponent.beats(this.timeSignatureLower, this.composition.timeSignatureLower);
+
     this.onClose.next(1);
     this.bsModalRef.hide();
+  }
+
+  private static beats(typed: string, current: number): number {
+    const value = String(typed).trim();
+    return value === '' || isNaN(+value) ? current : wholeBeats(+value);
   }
 
   cancel() {

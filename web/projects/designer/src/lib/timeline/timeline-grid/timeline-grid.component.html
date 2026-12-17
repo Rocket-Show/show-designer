@@ -15,31 +15,8 @@
     </div>
   </div>
 
-  <!-- the bars of a musical grid follow the tempo playing, which is set in the settings of the composition -->
+  <!-- the bars of a musical grid follow the tempo and the time signature, set in the settings of the composition -->
   @if (gridType == 'musical') {
-  <div class="form-group row">
-    <label class="col-lg-4 col-form-label">{{ 'designer.timeline.time-signature' | translate }}</label>
-    <div class="col-lg-8">
-      <input
-        type="text"
-        class="form-control"
-        [ngModel]="timeSignatureUpper"
-        (ngModelChange)="timeSignatureUpper = $event"
-        style="float: left; width: 40px"
-      />
-      <div class="d-flex px-2 h-100" style="float: left">
-        <div class="m-auto">/</div>
-      </div>
-      <input
-        type="text"
-        class="form-control"
-        [ngModel]="timeSignatureLower"
-        (ngModelChange)="timeSignatureLower = $event"
-        style="width: 40px"
-      />
-    </div>
-  </div>
-  } @if (gridType == 'musical') {
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.timeline.grid-resolution' | translate }}</label>
     <div class="col-lg-8">

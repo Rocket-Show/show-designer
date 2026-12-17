@@ -718,6 +718,8 @@
       "tap-hint": "跟着节拍点击以设置速度。",
       "grid-offset": "偏移（毫秒）",
       "time-signature": "拍号",
+      "time-signature-beats": "每小节拍数",
+      "time-signature-note": "每拍的音符时值",
       "remove-region": "删除所选区域",
       "add-region": "添加新区域",
       "remove-composition": "删除合成",

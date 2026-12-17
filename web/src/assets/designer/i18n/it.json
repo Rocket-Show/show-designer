@@ -718,6 +718,8 @@
       "tap-hint": "Batti a tempo per impostare il tempo.",
       "grid-offset": "Offset in millisecondi",
       "time-signature": "Indicazione di tempo",
+      "time-signature-beats": "Battiti per battuta",
+      "time-signature-note": "Valore di nota di un battito",
       "remove-region": "Rimuovi regione selezionata",
       "add-region": "Aggiungi nuova regione",
       "remove-composition": "Rimuovi composizione",
