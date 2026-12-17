@@ -55,7 +55,7 @@ test.describe('The tempo', () => {
     const settings = designer.dialog('Synchronization');
     await settings.getByRole('textbox').first().fill('Opener');
     await settings.getByRole('combobox').selectOption({ label: 'None' });
-    await expect(settings.getByRole('checkbox', { name: "Own tempo, instead of the project's" })).toBeChecked();
+    await expect(settings.getByRole('checkbox', { name: 'Override project-wide tempo' })).toBeChecked();
     const ownTempo = settings.getByRole('textbox', { name: 'Tempo' });
     await expect(ownTempo).toHaveValue('96');
     await ownTempo.fill('140');
@@ -72,7 +72,7 @@ test.describe('The tempo', () => {
     // without a tempo of its own it plays at the one of the project, which the field sets for both
     await page.locator('lib-app-timeline a.btn:has(.fa-cog)').click();
     const again = designer.dialog('Synchronization');
-    await again.getByRole('checkbox', { name: "Own tempo, instead of the project's" }).uncheck({ force: true });
+    await again.getByRole('checkbox', { name: 'Override project-wide tempo' }).uncheck({ force: true });
     await expect(again.getByText('Plays at the tempo of the project: 96 BPM')).toBeVisible();
     await again.getByRole('button', { name: 'OK' }).click();
     await expect(again).toBeHidden();
