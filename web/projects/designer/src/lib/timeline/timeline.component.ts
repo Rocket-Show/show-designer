@@ -1393,6 +1393,11 @@ export class TimelineComponent implements AfterViewInit, OnDestroy {
           this.projectService.project.compositions.push(editComposition);
           this.timelineService.selectedCompositionIndex = this.projectService.project.compositions.length - 1;
 
+          // the timeline folded down to its toolbar opens: the new composition is to be seen on it
+          if (this.layoutService.isFolded('timeline')) {
+            this.layoutService.open(['timeline']);
+          }
+
           // create the composition, if externally necessary
           if (this.timelineService.externalCompositionsAvailable) {
             // TODO check, if this composition already exists externally and create it, if not

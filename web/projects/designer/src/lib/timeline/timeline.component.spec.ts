@@ -2,7 +2,6 @@ import { HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, discardPeriodicTasks, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
-import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -670,21 +669,30 @@ describe('TimelineComponent', () => {
   });
 
   describe('zooming', () => {
-    it('zooms in and out with the buttons and the slider, never further out than the whole composition', fakeAsync(() => {
+    it('zooms in and out with the buttons, never further out than the whole composition', fakeAsync(() => {
       render();
+      const zoomOut = () => element.querySelector<HTMLElement>('.tl-zoom-out');
+      const zoomIn = () => element.querySelector<HTMLElement>('.tl-zoom-in');
 
-      element.querySelector<HTMLElement>('.fa-search-plus').click();
+      // all the way out: it only zooms in
+      expect(zoomOut().classList).toContain('disabled');
+      expect(zoomIn().classList).not.toContain('disabled');
+
+      zoomIn().click();
       settle();
       expect(component().pxPerSecond).toBe(20);
       expect(element.querySelector<HTMLElement>('.tl-content').style.width).toBe('2200px');
+      expect(zoomOut().classList).not.toContain('disabled');
 
-      element.querySelector<HTMLElement>('.fa-search-minus').click();
+      zoomOut().click();
       settle();
       expect(component().pxPerSecond).toBe(10);
 
-      fixture.debugElement.query(By.css('mv-slider')).triggerEventHandler('change', { oldValue: 0, newValue: 60 });
+      // all the way in: it only zooms out
+      timelineService.applyZoom(200);
       settle();
-      expect(component().pxPerSecond).toBe(60);
+      expect(zoomIn().classList).toContain('disabled');
+      expect(zoomOut().classList).not.toContain('disabled');
 
       timelineService.applyZoom(5);
       settle();
