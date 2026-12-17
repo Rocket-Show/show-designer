@@ -126,6 +126,72 @@ describe('CompositionSettingsComponent', () => {
     expect(element.querySelector('.modal-title').textContent).toBe('Encore');
   });
 
+  describe('the tempo', () => {
+    const ownTempo = (): HTMLInputElement => element.querySelector('#compositionOwnTempo');
+    const tempoInput = (): HTMLInputElement => element.querySelector('.composition-tempo-input');
+
+    function openSettled() {
+      open();
+      tick();
+      fixture.detectChanges();
+    }
+
+    beforeEach(() => {
+      TestBed.inject(ProjectService).project.beatsPerMinute = 96;
+      composition.beatsPerMinute = 128;
+    });
+
+    it('is one of its own by default, typed in and taken on OK', fakeAsync(() => {
+      openSettled();
+
+      expect(ownTempo().checked).toBe(true);
+      expect(tempoInput().value).toBe('128');
+
+      type(tempoInput(), '132,5');
+      expect(composition.beatsPerMinute).toBe(128);
+
+      okButton().click();
+
+      expect(composition.ownTempo).toBe(true);
+      expect(composition.beatsPerMinute).toBe(132.5);
+      expect(closed).toEqual([1]);
+    }));
+
+    it('stays as it is for one typed which is none', fakeAsync(() => {
+      openSettled();
+
+      type(tempoInput(), 'fast');
+      okButton().click();
+
+      expect(composition.beatsPerMinute).toBe(128);
+    }));
+
+    it('is the one of the project without one of its own', fakeAsync(() => {
+      openSettled();
+
+      ownTempo().click();
+      tick();
+      fixture.detectChanges();
+
+      expect(tempoInput()).toBeNull();
+      expect(element.querySelector('.composition-project-tempo').textContent).toContain('designer.timeline.composition-project-tempo');
+      expect(fixture.componentInstance.projectTempo).toBe(96);
+
+      okButton().click();
+
+      expect(composition.ownTempo).toBe(false);
+      expect(composition.beatsPerMinute).toBe(96);
+    }));
+
+    it('shows a composition which follows the project as such', fakeAsync(() => {
+      composition.ownTempo = false;
+      openSettled();
+
+      expect(ownTempo().checked).toBe(false);
+      expect(tempoInput()).toBeNull();
+    }));
+  });
+
   it('offers the names of the compositions of Rocket Show', fakeAsync(() => {
     TestBed.inject(TimelineService).externalCompositionsAvailable = true;
     open();

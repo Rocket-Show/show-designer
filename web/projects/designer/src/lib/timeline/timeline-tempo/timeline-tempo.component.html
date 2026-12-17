@@ -4,6 +4,8 @@
     type="text"
     inputmode="decimal"
     class="sd-value-input tl-tempo-input"
+    [readOnly]="ofComposition"
+    [class.tl-tempo-own]="ofComposition"
     [value]="shown"
     (change)="set($any($event.target).value, $any($event.target))"
     (keydown.enter)="$any($event.target).blur()"
@@ -16,6 +18,8 @@
   <a
     href="#"
     class="btn btn-secondary m-0 py-1 ml-2 tl-tap"
+    [class.disabled]="ofComposition"
+    [attr.aria-disabled]="ofComposition"
     role="button"
     (click)="tap(); (false)"
     [popover]="'designer.timeline.tap-hint' | translate"

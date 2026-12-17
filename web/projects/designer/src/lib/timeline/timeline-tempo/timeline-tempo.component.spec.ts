@@ -53,7 +53,7 @@ describe('TimelineTempoComponent', () => {
     expect(input().value).toBe('104.5');
   });
 
-  it('shows and sets the tempo of the composition selected', () => {
+  it('shows the own tempo of the composition selected, which is set in the settings of the composition', () => {
     const composition = new Composition({ name: 'Song', beatsPerMinute: 128 });
     project.compositions.push(composition);
     timelineService.selectedComposition = composition;
@@ -61,11 +61,31 @@ describe('TimelineTempoComponent', () => {
 
     expect(input().value).toBe('128');
     expect(component.ofComposition).toBe(true);
+    expect(input().readOnly).toBe(true);
+    expect(fixture.nativeElement.querySelector('.tl-tap').classList).toContain('disabled');
 
     type('132');
+    component.tap(1000);
+    component.tap(1500);
 
-    expect(composition.beatsPerMinute).toBe(132);
+    expect(composition.beatsPerMinute).toBe(128);
     expect(project.beatsPerMinute).toBe(96);
+  });
+
+  it('sets the tempo of the project, which a composition without one of its own follows', () => {
+    const composition = new Composition({ name: 'Song', beatsPerMinute: 96, ownTempo: false });
+    project.compositions.push(composition);
+    timelineService.selectedComposition = composition;
+    fixture.detectChanges();
+
+    expect(input().value).toBe('96');
+    expect(component.ofComposition).toBe(false);
+    expect(input().readOnly).toBe(false);
+
+    type('100');
+
+    expect(project.beatsPerMinute).toBe(100);
+    expect(composition.beatsPerMinute).toBe(100);
   });
 
   it('keeps the tempo there for one typed which is none', () => {

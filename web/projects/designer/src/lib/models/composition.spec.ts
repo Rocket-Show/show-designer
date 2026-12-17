@@ -1,4 +1,4 @@
-import { Composition, wholeBeats } from './composition';
+import { Composition, hasOwnTempo, wholeBeats } from './composition';
 
 // A composition as the designer reads it from a project
 describe('Composition', () => {
@@ -19,5 +19,16 @@ describe('Composition', () => {
     expect(new Composition({}).beatsPerMinute).toBe(120);
     expect(new Composition({ beatsPerMinute: '96' }).beatsPerMinute).toBe(96);
     expect(new Composition({ beatsPerMinute: 0 }).beatsPerMinute).toBe(120);
+  });
+
+  it('has a tempo of its own, unless it was saved to follow the one of the project', () => {
+    expect(new Composition().ownTempo).toBe(true);
+    expect(new Composition({ name: 'Old' }).ownTempo).toBe(true);
+    expect(new Composition({ name: 'Follows', ownTempo: false }).ownTempo).toBe(false);
+
+    // a composition which doesn't say (a copy as plain JSON) has one, and no composition has none
+    expect(hasOwnTempo({ name: 'Plain' } as any)).toBe(true);
+    expect(hasOwnTempo({ name: 'Plain', ownTempo: false } as any)).toBe(false);
+    expect(hasOwnTempo(undefined)).toBe(false);
   });
 });

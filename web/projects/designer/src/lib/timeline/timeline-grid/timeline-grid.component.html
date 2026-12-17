@@ -15,14 +15,8 @@
     </div>
   </div>
 
+  <!-- the bars of a musical grid follow the tempo playing, which is set in the settings of the composition -->
   @if (gridType == 'musical') {
-  <div class="form-group row">
-    <label class="col-lg-4 col-form-label">{{ 'designer.timeline.beats-per-minute' | translate }}</label>
-    <div class="col-lg-8">
-      <input type="text" class="form-control" [ngModel]="beatsPerMinute" (ngModelChange)="beatsPerMinute = $event" />
-    </div>
-  </div>
-  } @if (gridType == 'musical') {
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.timeline.time-signature' | translate }}</label>
     <div class="col-lg-8">

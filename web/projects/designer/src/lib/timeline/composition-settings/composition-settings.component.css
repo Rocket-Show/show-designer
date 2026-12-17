@@ -1,0 +1,8 @@
+/* the own tempo of the composition, as wide as the tempo in the bar of the timeline needs */
+.composition-tempo-input {
+  width: 90px;
+}
+
+.composition-own-tempo {
+  padding-top: calc(0.375rem + 1px);
+}

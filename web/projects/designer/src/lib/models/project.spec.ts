@@ -43,6 +43,19 @@ describe('Project', () => {
     expect(Object.keys(fresh)).not.toContain('toJSON');
   });
 
+  it('gives the compositions without a tempo of their own the one of the project, which the hosts read', () => {
+    const project = new Project({
+      beatsPerMinute: 96,
+      compositions: [
+        { name: 'Own', beatsPerMinute: 128 },
+        { name: 'Follows', beatsPerMinute: 128, ownTempo: false },
+      ],
+    });
+
+    expect(project.compositions.map((composition) => composition.beatsPerMinute)).toEqual([128, 96]);
+    expect(JSON.parse(JSON.stringify(project)).compositions.map((composition) => composition.ownTempo)).toEqual([true, false]);
+  });
+
   it('keeps a tempo of its own, saved with it, and plays a project without one at 120', () => {
     expect(new Project().beatsPerMinute).toBe(120);
     expect(new Project({ name: 'Old' }).beatsPerMinute).toBe(120);

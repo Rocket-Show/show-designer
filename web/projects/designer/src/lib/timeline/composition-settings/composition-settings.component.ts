@@ -6,7 +6,7 @@ import { DropzoneConfigInterface } from 'ngx-dropzone-wrapper';
 import { ToastrService } from 'ngx-toastr';
 import { Subject } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { Composition } from '../../models/composition';
+import { Composition, hasOwnTempo } from '../../models/composition';
 import { ConfigService } from '../../services/config.service';
 import { HardwarePromoService } from '../../services/hardware-promo.service';
 import { ProjectService } from '../../services/project.service';
@@ -35,6 +35,10 @@ export class CompositionSettingsComponent implements OnInit {
 
   public promoLink: string;
 
+  // the tempo as it is set in the dialog: one of the composition's own (typed in), else the one of the project
+  public ownTempo = true;
+  public tempo = '';
+
   constructor(
     public bsModalRef: BsModalRef,
     private timelineService: TimelineService,
@@ -50,6 +54,8 @@ export class CompositionSettingsComponent implements OnInit {
   }
 
   ngOnInit() {
+    this.ownTempo = hasOwnTempo(this.composition);
+    this.tempo = String(Math.round(this.composition.beatsPerMinute * 100) / 100);
     this.loadFiles();
 
     if (this.timelineService.externalCompositionsAvailable) {
@@ -64,7 +70,26 @@ export class CompositionSettingsComponent implements OnInit {
     return 'file/upload?compositionUuid=' + this.composition.uuid + '&projectId=' + projectId;
   }
 
+  // the tempo of the project, as the composition plays it without one of its own
+  get projectTempo(): number {
+    return Math.round(this.projectService.project.beatsPerMinute * 100) / 100;
+  }
+
   ok() {
+    this.composition.ownTempo = this.ownTempo;
+
+    if (this.ownTempo) {
+      // a tempo typed in (a comma taken for a point): one which is no tempo leaves the one there
+      const beatsPerMinute = Number(String(this.tempo).trim().replace(',', '.'));
+
+      if (beatsPerMinute >= TimelineService.minBeatsPerMinute && beatsPerMinute <= TimelineService.maxBeatsPerMinute) {
+        this.composition.beatsPerMinute = Math.round(beatsPerMinute * 100) / 100;
+      }
+    } else {
+      // a copy of the one of the project (see Composition.ownTempo)
+      this.composition.beatsPerMinute = this.projectService.project.beatsPerMinute;
+    }
+
     this.onClose.next(1);
     this.bsModalRef.hide();
   }
