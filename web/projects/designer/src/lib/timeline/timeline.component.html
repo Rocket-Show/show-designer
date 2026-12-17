@@ -7,6 +7,7 @@
           href="#"
           class="btn btn-secondary m-0 p-1 mr-3"
           (click)="addComposition(); (false)"
+          [attr.aria-label]="'designer.timeline.add-composition' | translate"
           popover="{{ 'designer.timeline.add-composition' | translate }}"
           container="body"
           placement="top"

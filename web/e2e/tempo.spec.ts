@@ -51,7 +51,7 @@ test.describe('The tempo', () => {
     expect(api.savedProject(2)).toMatchObject({ name: 'Tempo test', beatsPerMinute: 96 });
 
     // a new composition starts at it with a tempo of its own, set in its settings: the field only shows it then
-    await page.getByRole('link', { name: 'Create a composition to synchronize the scenes' }).click();
+    await page.getByRole('link', { name: 'Add a composition to sync the scenes to' }).click();
     const settings = designer.dialog('Timed by');
     await settings.getByRole('textbox').first().fill('Opener');
     await settings.getByRole('combobox').selectOption({ label: 'Its own clock (no audio)' });
