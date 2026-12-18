@@ -20,6 +20,9 @@ const files: { [name: string]: string } = {
   'designer-fixture-pool': 'docs/designer-fixture-pool',
   'designer-add-profile': 'docs/designer-add-profile',
   'designer-ai-fixture': 'docs/designer-ai-fixture',
+  'designer-composition-settings': 'docs/designer-composition-settings',
+  // the picture of the news post of Rocket Show 3.6, at the size of the pictures of the posts
+  'post-rocket-show-3-6': 'post-rocket-show-3-6',
 };
 
 // 1600 x 923 pixels, the size the pages reserve for them
@@ -149,19 +152,26 @@ const layout = JSON.stringify({
   layout: 'default',
 });
 
-// PNG in, WebP out, encoded by the browser like the documentation screenshots of Rocket Show
-async function saveWebp(page: Page, png: Buffer, name: string) {
+// PNG in, WebP out, encoded by the browser like the documentation screenshots of Rocket Show (scaled down to the width
+// passed, e.g. for the picture of a post)
+async function saveWebp(page: Page, png: Buffer, name: string, width?: number) {
   const encoder = await page.context().newPage();
-  const dataUrl = await encoder.evaluate(async (b64: string) => {
-    const img = new Image();
-    img.src = 'data:image/png;base64,' + b64;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    canvas.getContext('2d').drawImage(img, 0, 0);
-    return canvas.toDataURL('image/webp', 0.82);
-  }, png.toString('base64'));
+  const dataUrl = await encoder.evaluate(
+    async ([b64, toWidth]: [string, number]) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      await img.decode();
+      const scale = toWidth ? toWidth / img.naturalWidth : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      const context = canvas.getContext('2d');
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/webp', 0.82);
+    },
+    [png.toString('base64'), width] as [string, number]
+  );
   await encoder.close();
   const file = join(outDir, files[name] + '.webp');
   mkdirSync(join(file, '..'), { recursive: true });
@@ -169,7 +179,7 @@ async function saveWebp(page: Page, png: Buffer, name: string) {
 }
 
 // the page, a part of it (e.g. a dialog) or the area passed
-async function shoot(page: Page, name: string, part?: Locator | { x: number; y: number; width: number; height: number }) {
+async function shoot(page: Page, name: string, part?: Locator | { x: number; y: number; width: number; height: number }, width?: number) {
   await page.mouse.move(0, 0);
   await page.addStyleTag({ content: '*{caret-color:transparent!important}' });
   await page.waitForTimeout(300);
@@ -178,7 +188,7 @@ async function shoot(page: Page, name: string, part?: Locator | { x: number; y: 
     part && 'screenshot' in part
       ? await part.screenshot(options)
       : await page.screenshot({ ...options, clip: part as { x: number; y: number; width: number; height: number } });
-  await saveWebp(page, png, name);
+  await saveWebp(page, png, name, width);
 }
 
 // The fixture library as it knows the profiles of the demo project: the par and the moving head as the Open Fixture
@@ -328,6 +338,63 @@ test.describe('Website pictures of the online designer', () => {
     await expect(designer.previewPanel).toContainText('Chorus');
     await page.waitForTimeout(4000);
     await shoot(page, 'designer-ai');
+  });
+
+  // Rocket Show 3.6: the song of the demo on the timeline, its toolbar with the zoom and the tempo at the right, and the
+  // settings of a composition with its own tempo (or the one of the project), its time signature and what times it
+  test.describe('The timeline and the tempo of a composition', () => {
+    test.use({ viewport: { width: 1280, height: 720 } });
+
+    test('post-rocket-show-3-6: the song of the demo on the timeline, in the chorus', async ({ designer, page }) => {
+      // the layout Show of the View menu: the scenes, a big stage and the timeline with its tracks
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          'designerLayout',
+          JSON.stringify({
+            folded: ['presets', 'editor', 'fixtures', 'master'],
+            shares: { 'row-0': 52, 'row-2': 48, scenes: 24, preview: 76 },
+            layout: 'show',
+          })
+        )
+      );
+      await designer.open();
+      await designer.timeline.locator('select').selectOption({ label: 'Neon Skyline' });
+      await expect(designer.timeline.locator('.tl-clip').first()).toBeVisible();
+      await page.waitForTimeout(1500);
+
+      // the playhead in the chorus, which the stage plays
+      const ruler = designer.timeline.locator('.tl-ruler');
+      const box = await ruler.boundingBox();
+      await page.mouse.click(box.x + box.width * 0.62, box.y + box.height / 2);
+      // without the frame of the timeline having the focus
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.waitForTimeout(4000);
+      await shoot(page, 'post-rocket-show-3-6', undefined, 1200);
+    });
+  });
+
+  // the dialog alone, sharp, for the documentation and the post
+  test.describe('The settings of a composition', () => {
+    test.use({ viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 2 });
+
+    test('designer-composition-settings: the tempo, the time signature and what times the composition', async ({ designer, page }) => {
+      await designer.open();
+      await designer.timeline.locator('select').selectOption({ label: 'Neon Skyline' });
+      await designer.timeline.locator('a.btn:has(.fa-cog)').click();
+      const dialog = page.locator('modal-container .modal-content');
+      await expect(dialog.getByText('Override project-wide tempo')).toBeVisible();
+      await page.waitForTimeout(500);
+
+      // from the name down to what times the composition
+      const top = await dialog.boundingBox();
+      const hint = await dialog.locator('.composition-sync-hint').boundingBox();
+      await shoot(page, 'designer-composition-settings', {
+        x: top.x,
+        y: top.y,
+        width: top.width,
+        height: hint.y + hint.height + 10 - top.y,
+      });
+    });
   });
 
   // The fixture pool and the profiles of the fixture library: the dialog alone, sharp, for the documentation

@@ -47,12 +47,15 @@ module.exports = function (config) {
     autoWatch: true,
     browsers: ['Chrome'],
     customLaunchers: {
-      // CI and containers, which run as root without a display
+      // CI and containers, which run as root without a display. WebGL without a GPU (the CI machines, a headless Chrome
+      // on a Mac): Chrome only renders it in software, with SwiftShader, when told it may
       ChromeHeadlessCI: {
         base: 'ChromeHeadless',
-        flags: ['--no-sandbox'],
+        flags: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
       },
     },
+    // WebGL in software starts slowly: the browser may be quiet for longer than the 30 s karma waits by default
+    browserNoActivityTimeout: 120000,
     singleRun: false,
   });
 };
