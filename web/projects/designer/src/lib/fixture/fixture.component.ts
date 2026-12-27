@@ -682,6 +682,24 @@ export class FixtureComponent implements OnInit, OnDestroy {
     this.livePreviewService.previewLive();
   }
 
+  invertSelection() {
+    if (this.fixtureService.settingsSelection) {
+      // Settings apply to a whole fixture, however many pixels it has.
+      const selected = new Set(this.fixtureService.selectedSettingsFixtures);
+      this.fixtureService.selectedSettingsFixtures = this.projectService.project.fixtures.filter((fixture) => !selected.has(fixture));
+      this.presetService.fixtureSelectionSettingsChanged.next();
+      return;
+    }
+
+    const preset = this.presetService.selectedPreset;
+    if (preset) {
+      // Copy the unselected rows so that reordering them in the preset leaves the project's order alone.
+      preset.fixtures = this.otherFixtures.map(({ fixtureUuid, pixelKey }) => new PresetFixture({ fixtureUuid, pixelKey }));
+      this.presetService.fixtureSelectionChanged.next();
+      this.livePreviewService.previewLive();
+    }
+  }
+
   fixtureListReordered() {
     this.livePreviewService.previewLive();
   }

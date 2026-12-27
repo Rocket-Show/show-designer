@@ -1,7 +1,7 @@
 <div class="card border-secondary h-100 panel" [class.card-intro-active]="introService.showStep('fixtures')">
-  <div class="card-header d-flex">
+  <div class="card-header d-flex flex-shrink-0">
     <div>Fixtures</div>
-    <div class="ml-auto">
+    <div class="ml-auto d-flex flex-wrap justify-content-end">
       @if (presetService.selectedPreset && !fixtureService.settingsSelection) {
       <a
         href="#"
@@ -35,6 +35,19 @@
         (click)="selectAll(); (false)"
         ><i class="fa fa-check-square-o fa-fw" aria-hidden="true"></i
       ></a>
+      <button
+        type="button"
+        class="btn btn-secondary m-0 p-0"
+        [disabled]="!fixtureService.settingsSelection && !presetService.selectedPreset"
+        [attr.aria-label]="'designer.fixture.invert-selection' | translate"
+        popover="{{ 'designer.fixture.invert-selection' | translate }}"
+        container="body"
+        placement="bottom"
+        triggers="mouseenter:mouseleave"
+        (click)="invertSelection()"
+      >
+        <i class="fa fa-adjust fa-fw" aria-hidden="true"></i>
+      </button>
       <a
         href="#"
         class="btn btn-secondary m-0 p-0"

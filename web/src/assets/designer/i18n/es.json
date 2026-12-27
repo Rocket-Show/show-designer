@@ -223,6 +223,7 @@
       "custom-order": "Orden personalizado para el preajuste",
       "select-none": "No seleccionar ninguno",
       "select-all": "Seleccionar todos",
+      "invert-selection": "Invertir selección",
       "collapse-all": "Contraer todas las carpetas",
       "expand-all": "Expandir todas las carpetas",
       "add-folder": "Añadir carpeta",

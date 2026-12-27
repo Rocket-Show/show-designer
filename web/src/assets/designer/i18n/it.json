@@ -223,6 +223,7 @@
       "custom-order": "Ordine personalizzato per il preset",
       "select-none": "Deseleziona tutto",
       "select-all": "Seleziona tutto",
+      "invert-selection": "Inverti selezione",
       "collapse-all": "Comprimi tutte le cartelle",
       "expand-all": "Espandi tutte le cartelle",
       "add-folder": "Aggiungi cartella",

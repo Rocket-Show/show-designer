@@ -223,6 +223,7 @@
       "custom-order": "Custom order for the preset",
       "select-none": "Select none",
       "select-all": "Select all",
+      "invert-selection": "Invert selection",
       "collapse-all": "Collapse all folders",
       "expand-all": "Expand all folders",
       "add-folder": "Add folder",

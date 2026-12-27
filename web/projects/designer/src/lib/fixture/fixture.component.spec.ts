@@ -249,6 +249,40 @@ describe('FixtureComponent', () => {
       expect(previewLive).toHaveBeenCalledTimes(2);
     });
 
+    it('inverts the fixtures and individual pixels of the preset, even in a closed folder', async () => {
+      await open();
+      await click(row('Front'));
+
+      await click(button('fa-adjust'));
+
+      expect(keys(preset('warm').fixtures)).toEqual(['par-1', 'bar 2/2', 'head']);
+      expect(checked()).toEqual(['Head']);
+      expect(checkbox('Bar').indeterminate).toBe(true);
+
+      await click(button('fa-adjust'));
+
+      expect(keys(preset('warm').fixtures)).toEqual(['par-2', 'bar 1/2']);
+      expect(selectionChanged).toBe(2);
+      expect(previewLive).toHaveBeenCalledTimes(2);
+    });
+
+    it('inverts whole fixtures in the settings without changing the preset', async () => {
+      fixtureService.settingsSelection = true;
+      fixtureService.selectedSettingsFixtures = [project.fixtures[1]];
+      let settingsChanged = 0;
+      presetService.fixtureSelectionSettingsChanged.subscribe(() => settingsChanged++);
+      await open();
+
+      await click(button('fa-adjust'));
+
+      expect(checked()).toEqual(['Par 1', 'Bar', 'Head']);
+      expect(fixtureService.selectedSettingsFixtures.map((fixture) => fixture.uuid)).toEqual(['par-1', 'bar', 'head']);
+      expect(settingsChanged).toBe(1);
+      expect(keys(preset('warm').fixtures)).toEqual(['par-2', 'bar 1/2']);
+      expect(selectionChanged).toBe(0);
+      expect(previewLive).not.toHaveBeenCalled();
+    });
+
     it('picks the fixtures to set up in the settings instead', async () => {
       fixtureService.settingsSelection = true;
       let settingsChanged = 0;
@@ -318,11 +352,25 @@ describe('FixtureComponent', () => {
       expect(names()).toEqual(['Front', 'Par 1', 'Par 2', 'Bar', 'Head']);
     });
 
+    it('keeps the project order when the preset reorders the fixtures it took by inverting', async () => {
+      presetService.selectedPreset = preset('chase');
+      await open();
+      const projectOrder = places(project.presetFixtures);
+
+      await click(button('fa-adjust'));
+      expect(keys(preset('chase').fixtures)).toEqual(['bar 1/2', 'bar 2/2']);
+
+      await dragAndDrop('Bar', 'Front', 0.1);
+      expect(names()[0]).toBe('Bar');
+      expect(places(project.presetFixtures)).toEqual(projectOrder);
+    });
+
     it('offers no order of its own without a preset', async () => {
       presetService.selectedPreset = undefined;
       await open();
 
       expect(button('fa-list-ol')).toBeUndefined();
+      expect((button('fa-adjust') as HTMLButtonElement).disabled).toBe(true);
 
       panel.switchCustomFixtureOrder(true);
       await click(button('fa-check-square-o'));

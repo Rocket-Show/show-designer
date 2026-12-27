@@ -223,6 +223,7 @@
       "custom-order": "Eigene Reihenfolge für das Preset",
       "select-none": "Nichts auswählen",
       "select-all": "Alle auswählen",
+      "invert-selection": "Auswahl umkehren",
       "collapse-all": "Alle Ordner zuklappen",
       "expand-all": "Alle Ordner aufklappen",
       "add-folder": "Ordner hinzufügen",

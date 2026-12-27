@@ -223,6 +223,7 @@
       "custom-order": "Ordem personalizada para a predefinição",
       "select-none": "Não selecionar nenhum",
       "select-all": "Selecionar todos",
+      "invert-selection": "Inverter seleção",
       "collapse-all": "Recolher todas as pastas",
       "expand-all": "Expandir todas as pastas",
       "add-folder": "Adicionar pasta",

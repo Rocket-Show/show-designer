@@ -223,6 +223,7 @@
       "custom-order": "Ordre personnalisé pour le préréglage",
       "select-none": "Ne rien sélectionner",
       "select-all": "Tout sélectionner",
+      "invert-selection": "Inverser la sélection",
       "collapse-all": "Réduire tous les dossiers",
       "expand-all": "Développer tous les dossiers",
       "add-folder": "Ajouter un dossier",
