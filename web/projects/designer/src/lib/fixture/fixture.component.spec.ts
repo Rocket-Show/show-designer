@@ -283,6 +283,29 @@ describe('FixtureComponent', () => {
       expect(previewLive).not.toHaveBeenCalled();
     });
 
+    it('takes all of the fixtures in the settings, or none, without changing the preset', async () => {
+      fixtureService.settingsSelection = true;
+      let settingsChanged = 0;
+      presetService.fixtureSelectionSettingsChanged.subscribe(() => settingsChanged++);
+      await open();
+
+      await click(button('fa-check-square-o'));
+
+      expect(checked()).toEqual(['Par 1', 'Par 2', 'Bar', 'Head']);
+      expect(fixtureService.selectedSettingsFixtures).toEqual(project.fixtures);
+      // (a list of its own: taking a fixture out of it must not take it out of the project)
+      expect(fixtureService.selectedSettingsFixtures).not.toBe(project.fixtures);
+
+      await click(button('fa-square-o'));
+
+      expect(checked()).toEqual([]);
+      expect(fixtureService.selectedSettingsFixtures).toEqual([]);
+      expect(settingsChanged).toBe(2);
+      expect(keys(preset('warm').fixtures)).toEqual(['par-2', 'bar 1/2']);
+      expect(selectionChanged).toBe(0);
+      expect(previewLive).not.toHaveBeenCalled();
+    });
+
     it('picks the fixtures to set up in the settings instead', async () => {
       fixtureService.settingsSelection = true;
       let settingsChanged = 0;
