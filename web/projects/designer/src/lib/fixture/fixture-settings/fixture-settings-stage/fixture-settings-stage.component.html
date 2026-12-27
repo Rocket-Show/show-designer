@@ -4,172 +4,47 @@
   </div>
 
   <div class="card-body h-100">
-    <div class="d-flex">
-      <div class="my-auto" style="width: 120px; float: left">
-        {{ 'designer.fixture.setting-stage-width' | translate }}
-      </div>
-      <div class="my-auto" style="float: left">
-        <mv-slider
-          style="width: 140px"
-          [tooltip]="'hide'"
-          [value]="projectService.project.stageWidthCm"
-          [min]="100"
-          [max]="2000"
-          [step]="5"
-          (change)="projectService.project.stageWidthCm = $event.newValue; update()"
-        >
-        </mv-slider>
-      </div>
-      <div class="my-auto">
-        <input
-          type="text"
-          [ngModel]="projectService.project.stageWidthCm"
-          (ngModelChange)="projectService.project.stageWidthCm = $event; update()"
-          class="slider-input-readonly"
-          readonly
-        />
-      </div>
-      <div class="my-auto ml-1 text-muted">cm</div>
-    </div>
-
-    <div class="d-flex">
-      <div class="my-auto" style="width: 120px; float: left">
-        {{ 'designer.fixture.setting-stage-height' | translate }}
-      </div>
-      <div class="my-auto" style="float: left">
-        <mv-slider
-          style="width: 140px"
-          [tooltip]="'hide'"
-          [value]="projectService.project.stageHeightCm"
-          [min]="100"
-          [max]="2000"
-          [step]="5"
-          (change)="projectService.project.stageHeightCm = $event.newValue; update()"
-        >
-        </mv-slider>
-      </div>
-      <div class="my-auto">
-        <input
-          type="text"
-          [ngModel]="projectService.project.stageHeightCm"
-          (ngModelChange)="projectService.project.stageHeightCm = $event; update()"
-          class="slider-input-readonly"
-          readonly
-        />
-      </div>
-      <div class="my-auto ml-1 text-muted">cm</div>
-    </div>
-
-    <div class="d-flex">
-      <div class="my-auto" style="width: 120px; float: left">
-        {{ 'designer.fixture.setting-stage-depth' | translate }}
-      </div>
-      <div class="my-auto" style="float: left">
-        <mv-slider
-          style="width: 140px"
-          [tooltip]="'hide'"
-          [value]="projectService.project.stageDepthCm"
-          [min]="100"
-          [max]="2000"
-          [step]="5"
-          (change)="projectService.project.stageDepthCm = $event.newValue; update()"
-        >
-        </mv-slider>
-      </div>
-      <div class="my-auto">
-        <input
-          type="text"
-          [ngModel]="projectService.project.stageDepthCm"
-          (ngModelChange)="projectService.project.stageDepthCm = $event; update()"
-          class="slider-input-readonly"
-          readonly
-        />
-      </div>
-      <div class="my-auto ml-1 text-muted">cm</div>
-    </div>
-
-    <div class="d-flex">
-      <div class="my-auto" style="width: 120px; float: left">
-        {{ 'designer.fixture.setting-stage-floor-height' | translate }}
-      </div>
-      <div class="my-auto" style="float: left">
-        <mv-slider
-          style="width: 140px"
-          [tooltip]="'hide'"
-          [value]="projectService.project.stageFloorHeightCm"
-          [min]="1"
-          [max]="1000"
-          [step]="5"
-          (change)="projectService.project.stageFloorHeightCm = $event.newValue; update()"
-        >
-        </mv-slider>
-      </div>
-      <div class="my-auto">
-        <input
-          type="text"
-          [ngModel]="projectService.project.stageFloorHeightCm"
-          (ngModelChange)="projectService.project.stageFloorHeightCm = $event; update()"
-          class="slider-input-readonly"
-          readonly
-        />
-      </div>
-      <div class="my-auto ml-1 text-muted">cm</div>
-    </div>
-
-    <div class="d-flex">
-      <div class="my-auto" style="width: 120px; float: left">
-        {{ 'designer.fixture.setting-stage-ceiling-height' | translate }}
-      </div>
-      <div class="my-auto" style="float: left">
-        <mv-slider
-          style="width: 140px"
-          [tooltip]="'hide'"
-          [value]="projectService.project.stageCeilingHeightCm"
-          [min]="1"
-          [max]="1000"
-          [step]="5"
-          (change)="projectService.project.stageCeilingHeightCm = $event.newValue; update()"
-        >
-        </mv-slider>
-      </div>
-      <div class="my-auto">
-        <input
-          type="text"
-          [ngModel]="projectService.project.stageCeilingHeightCm"
-          (ngModelChange)="projectService.project.stageCeilingHeightCm = $event; update()"
-          class="slider-input-readonly"
-          readonly
-        />
-      </div>
-      <div class="my-auto ml-1 text-muted">cm</div>
-    </div>
-
-    <div class="d-flex">
-      <div class="my-auto" style="width: 120px; float: left">
-        {{ 'designer.fixture.setting-stage-pillar-width' | translate }}
-      </div>
-      <div class="my-auto" style="float: left">
-        <mv-slider
-          style="width: 140px"
-          [tooltip]="'hide'"
-          [value]="projectService.project.stagePillarWidthCm"
-          [min]="1"
-          [max]="200"
-          [step]="5"
-          (change)="projectService.project.stagePillarWidthCm = $event.newValue; update()"
-        >
-        </mv-slider>
-      </div>
-      <div class="my-auto">
-        <input
-          type="text"
-          [ngModel]="projectService.project.stagePillarWidthCm"
-          (ngModelChange)="projectService.project.stagePillarWidthCm = $event; update()"
-          class="slider-input-readonly"
-          readonly
-        />
-      </div>
-      <div class="my-auto ml-1 text-muted">cm</div>
-    </div>
+    <lib-app-stage-dimension
+      [label]="'designer.fixture.setting-stage-width' | translate"
+      [min]="100"
+      [max]="2000"
+      [value]="projectService.project.stageWidthCm"
+      (valueChange)="projectService.project.stageWidthCm = $event; update()"
+    ></lib-app-stage-dimension>
+    <lib-app-stage-dimension
+      [label]="'designer.fixture.setting-stage-height' | translate"
+      [min]="100"
+      [max]="2000"
+      [value]="projectService.project.stageHeightCm"
+      (valueChange)="projectService.project.stageHeightCm = $event; update()"
+    ></lib-app-stage-dimension>
+    <lib-app-stage-dimension
+      [label]="'designer.fixture.setting-stage-depth' | translate"
+      [min]="100"
+      [max]="2000"
+      [value]="projectService.project.stageDepthCm"
+      (valueChange)="projectService.project.stageDepthCm = $event; update()"
+    ></lib-app-stage-dimension>
+    <lib-app-stage-dimension
+      [label]="'designer.fixture.setting-stage-floor-height' | translate"
+      [min]="1"
+      [max]="1000"
+      [value]="projectService.project.stageFloorHeightCm"
+      (valueChange)="projectService.project.stageFloorHeightCm = $event; update()"
+    ></lib-app-stage-dimension>
+    <lib-app-stage-dimension
+      [label]="'designer.fixture.setting-stage-ceiling-height' | translate"
+      [min]="1"
+      [max]="1000"
+      [value]="projectService.project.stageCeilingHeightCm"
+      (valueChange)="projectService.project.stageCeilingHeightCm = $event; update()"
+    ></lib-app-stage-dimension>
+    <lib-app-stage-dimension
+      [label]="'designer.fixture.setting-stage-pillar-width' | translate"
+      [min]="1"
+      [max]="200"
+      [value]="projectService.project.stagePillarWidthCm"
+      (valueChange)="projectService.project.stagePillarWidthCm = $event; update()"
+    ></lib-app-stage-dimension>
   </div>
 </div>

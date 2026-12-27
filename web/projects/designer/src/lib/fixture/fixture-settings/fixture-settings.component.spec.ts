@@ -13,6 +13,7 @@ import { LivePreviewService } from '../../services/live-preview.service';
 import { PreviewService } from '../../services/preview.service';
 import { ProjectService } from '../../services/project.service';
 import { FixtureSettingsPositionComponent } from './fixture-settings-position/fixture-settings-position.component';
+import { StageDimensionComponent } from './fixture-settings-stage/stage-dimension.component';
 import { FixtureSettingsStageComponent } from './fixture-settings-stage/fixture-settings-stage.component';
 import { FixtureSettingsComponent } from './fixture-settings.component';
 
@@ -23,7 +24,7 @@ describe('FixtureSettingsComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [FixtureSettingsComponent, FixtureSettingsPositionComponent, FixtureSettingsStageComponent],
+      declarations: [FixtureSettingsComponent, FixtureSettingsPositionComponent, FixtureSettingsStageComponent, StageDimensionComponent],
       imports: [FormsModule, NgxBootstrapSliderModule, TranslateModule.forRoot(), ToastrModule.forRoot()],
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
