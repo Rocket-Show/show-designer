@@ -1,6 +1,7 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
+import { Fixture } from '../models/fixture';
 import { Folder } from '../models/folder';
 import { FolderPosition } from '../models/folder-position';
 import { Preset } from '../models/preset';
@@ -670,13 +671,30 @@ export class FixtureComponent implements OnInit, OnDestroy {
     this.buildTree();
   }
 
+  // The fixtures set up in the settings, which leave the preset alone. Settings apply to a whole fixture, however many
+  // pixels it has.
+  private selectSettingsFixtures(fixtures: Fixture[]) {
+    this.fixtureService.selectedSettingsFixtures = fixtures;
+    this.presetService.fixtureSelectionSettingsChanged.next();
+  }
+
   selectAll() {
+    if (this.fixtureService.settingsSelection) {
+      this.selectSettingsFixtures([...this.projectService.project.fixtures]);
+      return;
+    }
+
     this.presetService.selectAllFixtures();
     this.presetService.fixtureSelectionChanged.next();
     this.livePreviewService.previewLive();
   }
 
   selectNone() {
+    if (this.fixtureService.settingsSelection) {
+      this.selectSettingsFixtures([]);
+      return;
+    }
+
     this.presetService.selectNoFixtures();
     this.presetService.fixtureSelectionChanged.next();
     this.livePreviewService.previewLive();
@@ -684,10 +702,8 @@ export class FixtureComponent implements OnInit, OnDestroy {
 
   invertSelection() {
     if (this.fixtureService.settingsSelection) {
-      // Settings apply to a whole fixture, however many pixels it has.
       const selected = new Set(this.fixtureService.selectedSettingsFixtures);
-      this.fixtureService.selectedSettingsFixtures = this.projectService.project.fixtures.filter((fixture) => !selected.has(fixture));
-      this.presetService.fixtureSelectionSettingsChanged.next();
+      this.selectSettingsFixtures(this.projectService.project.fixtures.filter((fixture) => !selected.has(fixture)));
       return;
     }
 
