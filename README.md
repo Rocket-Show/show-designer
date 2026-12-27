@@ -137,18 +137,19 @@ and the votes still ask for the login), and with `[autoLoadKeyPrefix]` the proje
 names of the host's own. A project keeps what the designer doesn't know of it (`Project.toJSON`), such as the set the
 Ember app keeps in it.
 
-## Build & publish as NPM package
+## Publish as NPM package
 
-```shell
-npm login
-cd web
-cd projects/designer
-npm version minor
-cd ../..
-npm run publish
-```
+Merging `develop` into `master` publishes the library (`@rocketshow/designer`): GitHub Actions runs all tests, builds it,
+publishes it to npm and tags the version (`.github/workflows/publish.yml`).
 
-Tag the version correspondingly.
+1. Raise the version in `web/projects/designer/package.json` on `develop`.
+2. Merge `develop` into `master`. With a version which is on npm already, nothing is published.
+
+There is no token: npm trusts the workflow (npmjs.com → the package → Settings → Trusted publishing: the organization
+`Rocket-Show`, the repository `show-designer`, the workflow `publish.yml`, the environment `npm`, which only `master` may
+use, and `npm publish` allowed).
+
+To publish by hand, if need be: `npm login`, then `npm run publish` in `web`.
 
 ## Build online version for production
 
