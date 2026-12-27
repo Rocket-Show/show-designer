@@ -1,0 +1,102 @@
+# Publishes the library (@rocketshow/designer) to npm once develop is merged into master, if its version
+# (web/projects/designer/package.json) is not on npm yet, and tags it.
+#
+# npm knows this workflow as the trusted publisher of the package (npmjs.com, settings of the package): GitHub proves to
+# npm who is publishing, there is no token to keep. npm checks the repository, the name of this file and the environment,
+# so none of them can be renamed without changing them there as well.
+name: Publish
+
+on:
+  push:
+    branches: [master]
+
+# one after the other, and never stopped halfway
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Look the version up on npm
+        id: version
+        run: |
+          name=$(jq -r .name web/projects/designer/package.json)
+          version=$(jq -r .version web/projects/designer/package.json)
+          status=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-connrefused "https://registry.npmjs.org/$name/$version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          case "$status" in
+            404)
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              echo "$name $version will be published." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            200)
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              echo "::warning file=web/projects/designer/package.json::$name $version is on npm already, nothing is published. Raise the version to publish what is new."
+              echo "$name $version is on npm already: nothing is published." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error::npm answered $status for $name $version"
+              exit 1
+              ;;
+          esac
+
+  publish:
+    name: Publish to npm
+    needs: [test, version]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # only master may use it (settings of the repository)
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@rocketshow/designer/v/${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+      # to prove to npm who is publishing
+      id-token: write
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          # (trusted publishing needs npm 11.5.1 or later)
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          # nothing another workflow has left in a cache gets into the package
+          package-manager-cache: false
+      - name: Install the dependencies
+        # The builder of the library (@angular-devkit/build-ng-packagr) still asks for an old ng-packagr
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Build and publish the library
+        run: npm run publish
+
+  tag:
+    name: Tag the version
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Tag what was published
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          git tag "$VERSION" "$GITHUB_SHA"
+          git push origin "refs/tags/$VERSION"

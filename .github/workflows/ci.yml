@@ -2,8 +2,11 @@ name: CI
 
 on:
   push:
+    # on master, it is part of publishing the library (publish.yml)
+    branches-ignore: [master]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   test:
