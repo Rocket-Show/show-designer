@@ -7,7 +7,11 @@ This project allows editing lighting shows for Rocket Show as a web application 
 The Rocket Show Designer relies on the Open Fixture Library (OFL). There is currently no plugin, which maps the OFL profiles to the Rocket Show format. Currently, we rely on the OFL JSON-format.
 
 Use this repo to update the database with the newest fixtures:
-https://github.com/moritzvieli/show-designer-ofl-import
+https://github.com/Rocket-Show/show-designer-ofl-import
+
+One library for the online designer and the devices, which grows with fixture profiles the AI generates from a manual,
+keeps their versions and ranks them by usage and votes, with devices which register themselves and log in to an
+account, is planned in [docs/fixture-library.md](docs/fixture-library.md).
 
 ## Example project for the online designer
 
@@ -25,6 +29,12 @@ https://github.com/moritzvieli/show-designer-ofl-import
 - Prettier and precommit hook according to: https://medium.com/@victormejia/setting-up-prettier-in-an-angular-cli-project-2f50c3b9a537
 
 If the linter fails, you can check and try to automatically fix it with `ng lint --fix`.
+
+## Website pictures
+
+The picture of the online designer on rocketshow.net with the AI designing looks is taken from the demo project of the
+Rocket Show docs, like the end-to-end tests run the designer: see
+[web/screenshots/README.md](web/screenshots/README.md).
 
 ## Tests
 
@@ -66,13 +76,22 @@ designer (`npm run conformance:record`) and compared exactly. Where the two coul
 which are null, missing or not whole, default values, numbers and colors of the fixture library, pixel groups),
 `services/parity.spec.ts` and the cases of `PreviewService like Rocket Show plays it` in
 `services/preview.service.spec.ts` check the same cases as `DesignerParityTest` and `DesignerDmxTest` in Rocket Show. A
-change to how a project is played changes both sides, with the same cases.
+change to how a project is played changes both sides, with the same cases. That includes the pixel effects: their
+patterns, palettes, texts and images, across the stage, and how they follow the audio. Only how the audio is measured
+differs (the designer analyzes the audio file, Rocket Show the audio while it plays), so the cases bring the frames of an
+analysis along.
+
+### The shared lighting engine
+
+The engine of the preview and the engine of Rocket Show are to be replaced by one engine, written once in Rust
+(`Rocket-Show/lighting-engine`). How the designer loads it, what goes and what stays, and what happens to the
+conformance cases is in [docs/lighting-engine.md](docs/lighting-engine.md).
 
 ### Whole flows in the browser
 
-The end-to-end tests in `web/e2e` (Playwright) go through the designer like a user: adding fixtures, presets, scenes
-and compositions, playing them, saving, opening and sharing projects, undo and the layout. The app runs on the dev
-server, its API is faked in the page (see `web/e2e/README.md`):
+The end-to-end tests in `web/e2e` (Playwright) go through the designer like a user: adding fixtures, presets, scenes,
+compositions and pixel effects, playing them, saving, opening and sharing projects, undo and the layout. The app runs on
+the dev server, its API is faked in the page (see `web/e2e/README.md`):
 
 ```shell
 cd web
@@ -81,24 +100,56 @@ npm run e2e
 
 ### The API
 
-The API of the online designer (`api/`) is tested over HTTP on a database of its own, see `api-test/README.md`:
+The PHP API of the online designer, its database schema and its tests live in the
+[spark](https://github.com/Rocket-Show/spark) repository (`show-designer-api/`, `show-designer-database/` and
+`show-designer-api-test/`).
 
-```shell
-node --test 'api-test/*.test.mjs'
-```
+### The AI looks
 
-## Build & publish as NPM package
+With `[aiLooks]="true"` (the online designer), the menu bar offers to design scenes with AI (Design with AI). The AI
+designs presets and scenes for the fixtures of the project through the `ai-looks` endpoint of the API (see the README of
+the spark repository for its settings and the API key), so the user has to be logged in, like for saving: a visitor is
+asked to log in or to register first. A Rocket Show device has no such endpoint and leaves it off.
 
-```shell
-npm login
-cd web
-cd projects/designer
-npm version minor
-cd ../..
-npm run publish
-```
+- `models/ai-rig.ts` describes the fixtures in groups (a folder of the fixture pool, or each model and place on the
+  stage) with what they can do.
+- `models/ai-looks-compiler.ts` turns the looks the AI answers into presets and scenes with the attributes of the
+  designer: dimmers, colors and zooms, fanned out or as gradients, color sequences in steps following the beat, moving
+  heads aimed at a spot and fanned, movements, dimmer curves, pixel effects, the prism, gobos and the strobe in its
+  effect, as fast on every model as asked (`AiLooksService.getStrobeValues`). The AI picks a gobo by its kind (dots,
+  rays, a breakup, ...), never by a slot: the rig tells the kinds the wheels have, as the preview draws them (the
+  pattern matched to a gobo in its wheel, or else the one its name brings), and each model puts its wheel on the slot of
+  that kind, or else on its first gobo (`AiLooksService.getGoboValues`).
+- `ai/ai-looks` is the panel beside the designer (over it in a narrow window): what the user asks for (the output,
+  colors or a palette, the mood, the energy, the tempo, the movement, the contrast, the strobe), the scenes the AI
+  designed, each played on the stage before anything is added (`PreviewService.previewAiScene`, like a scene triggered
+  when it is picked), having the AI change the scene on the stage, all of them or add one more scene (the API merges one
+  scene into the others, which stay as they are), and adding the scenes picked to the project in folders named after
+  them, as one step to undo, or discarding them. It opens from the menu bar, a tip shown once the project has fixtures
+  and the welcome tour (`AiLooksService.start`).
 
-Tag the version correspondingly.
+### A host which keeps the projects
+
+Two switches for a host which keeps the projects itself, like the app of the Ember stick (in the Ember repository),
+which is served at the same address as the online designer and keeps projects in the browser: with
+`[projectsWithoutLogin]="true"` a user without an account opens and saves projects as well (the host keeps them; the AI
+and the votes still ask for the login), and with `[autoLoadKeyPrefix]` the project opened last is remembered under
+names of the host's own. A project keeps what the designer doesn't know of it (`Project.toJSON`), such as the set the
+Ember app keeps in it.
+
+## Publish as NPM package
+
+Merging `develop` into `master` publishes the library (`@rocketshow/designer`): GitHub Actions runs all tests, builds it,
+publishes it to npm and tags the version (`.github/workflows/publish.yml`).
+
+1. Raise the version in `web/projects/designer/package.json` on `develop`.
+2. Merge `develop` into `master`. With a version which is on npm already, nothing is published.
+
+There is no token: npm trusts the workflow (npmjs.com → the package → Settings → Trusted publishing: the organization
+`Rocket-Show`, the repository `show-designer`, the workflow `publish.yml`, the environment `npm`, which only `master` may
+use, and `npm publish` allowed).
+
+To publish by hand, if need be: `npm login`, then `npm run publish` in `web`.
 
 ## Build online version for production
 

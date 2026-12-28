@@ -171,6 +171,21 @@ describe('SceneComponent', () => {
     expect(focused()).toEqual(['Outro']);
   });
 
+  it('marks and shows the scene picked with the keyboard, which the trash acts on from then on', async () => {
+    click('Red');
+    const scrollIntoView = spyOn(HTMLElement.prototype, 'scrollIntoView');
+
+    sceneService.stepScene(true);
+    sceneService.stepScene(true);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(selected()).toEqual(['Outro']);
+    expect(focused()).toEqual(['Outro']);
+    expect(scrollIntoView.calls.mostRecent().object).toBe(row('Outro'));
+    expect(scrollIntoView.calls.mostRecent().args).toEqual([{ block: 'nearest' }]);
+  });
+
   // the ring went to the first folder, as if it had been clicked: the trash would not remove it
   it('marks no row as clicked last, before one is clicked', () => {
     expect(focused()).toEqual([]);

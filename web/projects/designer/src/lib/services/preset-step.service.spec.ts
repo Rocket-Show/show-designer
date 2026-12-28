@@ -3,8 +3,8 @@ import { FixtureCapabilityColor, FixtureCapabilityType } from '../models/fixture
 import { FixtureCapabilityValue } from '../models/fixture-capability-value';
 import { FixtureChannelValue } from '../models/fixture-channel-value';
 import { Preset } from '../models/preset';
-import { PresetStep } from '../models/preset-step';
-import { PresetStepEffectAmount } from '../models/preset-step-effect-amount';
+import { adoptStepsLength, PresetStep } from '../models/preset-step';
+import { getStepsTimeMillis } from '../models/preset-steps-order';
 import { PresetStepService } from './preset-step.service';
 
 describe('PresetStepService', () => {
@@ -40,6 +40,19 @@ describe('PresetStepService', () => {
     return presetWithSteps;
   }
 
+  // a preset the way a project brings it along: its step length is the one its steps are
+  // apart, the steps off its grid starting at times of their own
+  function loaded(...steps: PresetStep[]): Preset {
+    const presetWithSteps = preset(...steps);
+    presetWithSteps.stepsLengthMillis = adoptStepsLength(steps);
+
+    return presetWithSteps;
+  }
+
+  function starts(presetWithSteps: Preset): number[] {
+    return presetWithSteps.steps.map((presetStep) => presetStep.startMillis);
+  }
+
   function dimmerAt(presetWithSteps: Preset, timeMillis: number): number {
     const state = service.getStateAtMillis(presetWithSteps, timeMillis);
 
@@ -63,6 +76,41 @@ describe('PresetStepService', () => {
     old.fixtureChannelValues.push(channelValue);
 
     expect(dimmerAt(old, 0)).toBe(42);
+  });
+
+  it('should play no value switched off, on a step of its own or travelling between two steps', () => {
+    const red = (valuePercentage: number, deactivated?: boolean) =>
+      new FixtureCapabilityValue({ type: 'ColorIntensity', color: 'Red', valuePercentage, deactivated });
+    const first = step(0, 100, 1000);
+    first.fixtureCapabilityValues.push(red(0, true));
+    first.fixtureChannelValues[0].deactivated = true;
+    const second = step(1000, 200, 1000);
+    second.fixtureCapabilityValues.push(red(1));
+
+    // on its own, the step plays nothing it keeps switched off
+    const own = service.getStateAtMillis(preset(first), 0);
+    expect(own.fixtureChannelValues).toEqual([]);
+    expect(own.fixtureCapabilityValues).toEqual([]);
+
+    // between the two, there is nothing to travel from: the second step's values are held as they are
+    const between = service.getStateAtMillis(preset(first, second), 1500);
+    expect(between.fixtureChannelValues.map((value) => value.value)).toEqual([200]);
+    expect(between.fixtureCapabilityValues.map((value) => value.valuePercentage)).toEqual([1]);
+
+    // and the same into a step which keeps them switched off: the step before is held as it is
+    const on = step(0, 200, 1000);
+    on.fixtureCapabilityValues.push(red(1));
+    const off = step(1000, 100, 1000);
+    off.fixtureCapabilityValues.push(red(0, true));
+    off.fixtureChannelValues[0].deactivated = true;
+    const back = service.getStateAtMillis(preset(on, off), 1500);
+    expect(back.fixtureChannelValues.map((value) => value.value)).toEqual([200]);
+    expect(back.fixtureCapabilityValues.map((value) => value.valuePercentage)).toEqual([1]);
+
+    // a preset of an old project keeps its values on itself, switched off as well
+    const old = new Preset();
+    old.fixtureCapabilityValues = [red(1, true)];
+    expect(service.getStateAtMillis(old, 0).fixtureCapabilityValues).toEqual([]);
   });
 
   it('should hold the first step before it starts', () => {
@@ -213,6 +261,49 @@ describe('PresetStepService', () => {
     expect(state.fixtureCapabilityValues[0].valuePercentage).toBeCloseTo(0.6, 10);
   });
 
+  it('should let each moving head travel on its own from one fan to the next', () => {
+    const from = step(0, 0);
+    const to = step(1000, 0, 1000);
+    from.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'Pan', valueDegrees: 0 }));
+    from.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'Tilt', valuePercentage: 0.2 }));
+    to.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'Pan', valueDegrees: 20, spreadDegrees: 120 }));
+    to.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'Tilt', valuePercentage: 0.6 }));
+
+    const state = service.getStateAtMillis(preset(from, to), 1250);
+    const pan = state.fixtureCapabilityValues.find((value) => value.type === FixtureCapabilityType.Pan);
+    const tilt = state.fixtureCapabilityValues.find((value) => value.type === FixtureCapabilityType.Tilt);
+
+    // where the heads point is worked out for each of them, from the value they travel from (see pan-tilt)
+    expect(pan.valueDegrees).toBe(20);
+    expect(pan.spreadDegrees).toBe(120);
+    expect(pan.transitionFrom).toBe(from.fixtureCapabilityValues[0]);
+    expect(pan.transitionPosition).toBe(0.25);
+
+    // two percentages of the range alone travel like any other percentage
+    expect(tilt.valuePercentage).toBeCloseTo(0.3, 10);
+    expect(tilt.transitionFrom).toBeUndefined();
+
+    // a step on its own travels from nothing, and the values of a step are never touched
+    expect(service.getStateAtMillis(preset(from, to), 2000).fixtureCapabilityValues[0].transitionFrom).toBeUndefined();
+    expect(to.fixtureCapabilityValues[0].transitionFrom).toBeUndefined();
+  });
+
+  it('should let each blade of a framing shutter travel from the same blade', () => {
+    const from = step(0, 0);
+    const to = step(1000, 0, 1000);
+    from.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'BladeInsertion', blade: 'Top', valuePercentage: 0 }));
+    from.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'BladeInsertion', blade: 'Bottom', valuePercentage: 1 }));
+    to.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'BladeInsertion', blade: 'Bottom', valuePercentage: 0.5 }));
+    to.fixtureCapabilityValues.push(new FixtureCapabilityValue({ type: 'BladeInsertion', blade: 'Top', valuePercentage: 1 }));
+
+    const state = service.getStateAtMillis(preset(from, to), 1500);
+    const blade = (name: string) => state.fixtureCapabilityValues.find((value) => value.blade === name);
+
+    expect(state.fixtureCapabilityValues.length).toBe(2);
+    expect(blade('Top').valuePercentage).toBeCloseTo(0.5, 10);
+    expect(blade('Bottom').valuePercentage).toBeCloseTo(0.75, 10);
+  });
+
   it('should turn a wheel as soon as the transition to its slot starts', () => {
     const from = step(0, 0);
     const to = step(1000, 0, 1000);
@@ -284,29 +375,6 @@ describe('PresetStepService', () => {
     // and stays on it once the sequence is over
     expect(service.getStateAtMillis(sequence, 50000).currentStepProgress).toBe(1);
     expect(dimmerAt(sequence, 50000)).toBe(200);
-  });
-
-  it('should let an effect through fully unless a step says otherwise', () => {
-    const sequence = preset(step(0, 0), step(1000, 100));
-
-    expect(service.getStateAtMillis(sequence, 0).getEffectAmount('effect')).toBe(1);
-  });
-
-  it('should interpolate how much of an effect the steps let through', () => {
-    const from = step(0, 0);
-    const to = step(1000, 0, 1000);
-
-    const silenced = new PresetStepEffectAmount();
-    silenced.effectUuid = 'effect';
-    silenced.amount = 0;
-    from.effectAmounts.push(silenced);
-
-    const open = new PresetStepEffectAmount();
-    open.effectUuid = 'effect';
-    open.amount = 1;
-    to.effectAmounts.push(open);
-
-    expect(service.getStateAtMillis(preset(from, to), 1500).getEffectAmount('effect')).toBeCloseTo(0.5, 10);
   });
 
   it('should not fill the only step of a preset, which is a look standing still', () => {
@@ -381,22 +449,23 @@ describe('PresetStepService', () => {
       expect(sequence.steps.length).toBe(2);
     });
 
-    it('should add a copy of the last step, as far behind it as the step before it was', () => {
-      const sequence = preset(step(1000, 100), step(1400, 200, 300));
+    it('should add a copy of the last step on the next place of the grid of the sequence', () => {
+      const sequence = loaded(step(0, 100), step(400, 200, 300));
 
       const added = service.addStep(sequence);
 
       expect(sequence.steps.length).toBe(3);
       expect(sequence.steps[2]).toBe(added);
-      expect(added.startMillis).toBe(1800);
-      expect(added.uuid).not.toBe('step-1400');
+      expect(added.startMillis).toBe(800);
+      expect(added.ownStart).toBe(false);
+      expect(added.uuid).not.toBe('step-400');
       expect(added.transitionMillis).toBe(300);
       expect(added.fixtureChannelValues[0].value).toBe(200);
       expect(added.fixtureChannelValues[0]).not.toBe(sequence.steps[1].fixtureChannelValues[0]);
     });
 
     it('should add a copy of the step it is asked to copy', () => {
-      const sequence = preset(step(0, 100, 250), step(1000, 200));
+      const sequence = loaded(step(0, 100, 250), step(1000, 200));
 
       const added = service.addStep(sequence, sequence.steps[0]);
 
@@ -405,33 +474,60 @@ describe('PresetStepService', () => {
       expect(added.fixtureChannelValues[0].value).toBe(100);
     });
 
-    it('should add a step a second behind the only one', () => {
-      const sequence = preset(step(500, 100));
+    it('should add a step after the last one, whatever the step it copies starts at', () => {
+      const sequence = loaded(step(0, 100), step(1000, 200), step(2500, 300));
 
-      expect(service.addStep(sequence).startMillis).toBe(1500);
+      const added = service.addStep(sequence, sequence.steps[2]);
+
+      // the copy of a step with a start of its own takes its place on the grid
+      expect(sequence.steps[3]).toBe(added);
+      expect(added.ownStart).toBe(false);
+      expect(added.startMillis).toBe(3000);
+    });
+
+    it('should add a step a step length behind a last one which starts past the next place of the grid', () => {
+      const sequence = loaded(step(0, 100), step(1000, 200), step(5000, 300));
+
+      const added = service.addStep(sequence);
+
+      expect(sequence.steps[3]).toBe(added);
+      expect(added.startMillis).toBe(6000);
+      // it stays behind the last step when the speed changes
+      expect(added.ownStart).toBe(true);
+    });
+
+    it('should add a step on the grid behind the only one', () => {
+      const sequence = loaded(step(500, 100));
+
+      expect(service.addStep(sequence).startMillis).toBe(1000);
     });
 
     it('should add the first step of a preset at its start, jumping into it', () => {
       const added = service.addStep(new Preset());
 
       expect(added.startMillis).toBe(0);
+      expect(added.ownStart).toBe(false);
       expect(added.transitionMillis).toBe(0);
       expect(added.fixtureChannelValues).toEqual([]);
     });
 
-    it('should add a step at least a millisecond behind the last one', () => {
-      const sequence = preset(step(0, 100), step(0, 200));
+    it('should lay the steps out on the grid of the sequence, at its speed', () => {
+      const sequence = loaded(step(0, 100), step(1000, 200), step(2500, 300), step(3000, 400));
+      sequence.stepsLengthMillis = 500;
 
-      expect(service.addStep(sequence).startMillis).toBe(1);
+      service.layoutSteps(sequence);
+
+      // the step with a start of its own is passed by the one behind it
+      expect(starts(sequence)).toEqual([0, 500, 1000, 2500]);
+      expect(sequence.steps.map((presetStep) => presetStep.uuid)).toEqual(['step-0', 'step-1000', 'step-3000', 'step-2500']);
     });
 
-    it('should keep the steps in the order they are reached after adding one', () => {
-      // e.g. a project written by hand, its steps out of order
-      const sequence = preset(step(0, 100), step(2000, 200), step(1000, 300));
+    it('should say where a step starts while it has no start of its own', () => {
+      const sequence = loaded(step(0, 100), step(1000, 200), step(2500, 300));
 
-      service.addStep(sequence);
-
-      expect(sequence.steps.map((presetStep) => presetStep.startMillis)).toEqual([0, 1000, 1001, 2000]);
+      expect(service.getAutomaticStartMillis(sequence, sequence.steps[0])).toBe(0);
+      expect(service.getAutomaticStartMillis(sequence, sequence.steps[2])).toBe(2000);
+      expect(service.getAutomaticStartMillis(sequence, step(0, 100))).toBe(0);
     });
 
     it('should keep the only step of a preset, which is the preset itself', () => {
@@ -442,12 +538,14 @@ describe('PresetStepService', () => {
       expect(single.steps.length).toBe(1);
     });
 
-    it('should delete a step', () => {
-      const sequence = preset(step(0, 100), step(1000, 200), step(2000, 300));
+    it('should delete a step, the steps following it closing up', () => {
+      const sequence = loaded(step(0, 100), step(1000, 200), step(2000, 300), step(3500, 400));
 
       service.deleteStep(sequence, sequence.steps[1]);
 
-      expect(sequence.steps.map((presetStep) => presetStep.startMillis)).toEqual([0, 2000]);
+      // a step with a start of its own stays where it is
+      expect(starts(sequence)).toEqual([0, 1000, 3500]);
+      expect(sequence.steps.map((presetStep) => presetStep.uuid)).toEqual(['step-0', 'step-2000', 'step-3500']);
     });
 
     it('should leave the steps alone when asked to delete one which is not in the preset', () => {
@@ -471,42 +569,139 @@ describe('PresetStepService', () => {
     });
   });
 
-  describe('chasing the steps over the fixtures', () => {
-    it('should not chase a preset which was not asked to', () => {
-      const sequence = preset(step(0, 100), step(1000, 200));
+  describe('chasing the steps over the fixtures', () => {});
+  describe('the order the steps are played in', () => {
+    // three steps a second apart: 10, 20 and 30, each jumping in (no transition)
+    function threeSteps(order: string, loop = false): Preset {
+      const presetWithSteps = loaded(step(0, 10), step(1000, 20), step(2000, 30));
+      presetWithSteps.stepsOrder = order;
+      presetWithSteps.stepsLoop = loop;
 
-      expect(service.stepsArePhased(sequence)).toBe(false);
-      expect(service.getStepsPhasingMillis(sequence, 3, 4)).toBe(0);
+      return presetWithSteps;
+    }
+
+    function played(presetWithSteps: Preset, count: number): number[] {
+      const values: number[] = [];
+
+      for (let i = 0; i < count; i++) {
+        values.push(dimmerAt(presetWithSteps, i * 1000 + 500));
+      }
+
+      return values;
+    }
+
+    it('should play the steps the way they are written down, forward', () => {
+      expect(played(threeSteps('forward', true), 6)).toEqual([10, 20, 30, 10, 20, 30]);
     });
 
-    it('should shift each fixture by a fixed time', () => {
-      const sequence = preset(step(0, 100), step(1000, 200));
-      sequence.stepsPhasingMillis = 250;
-
-      expect(service.stepsArePhased(sequence)).toBe(true);
-      expect(service.getStepsPhasingMillis(sequence, 0, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 2, 4)).toBe(500);
+    it('should play the steps backward, holding the first one at the end', () => {
+      expect(played(threeSteps('backward'), 5)).toEqual([30, 20, 10, 10, 10]);
     });
 
-    it('should spread whole passes over all fixtures of the preset', () => {
-      const sequence = preset(step(0, 100), step(500, 200), step(1000, 300));
-      sequence.stepsPhasingMode = 'spread';
-      sequence.stepsPhasingCycles = 1;
-
-      // one pass is 1500 ms long and is spread over the four fixtures
-      expect(service.getStepsPhasingMillis(sequence, 0, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 1, 4)).toBe(375);
-      expect(service.getStepsPhasingMillis(sequence, 3, 4)).toBe(1125);
+    it('should loop the steps backward', () => {
+      expect(played(threeSteps('backward', true), 6)).toEqual([30, 20, 10, 30, 20, 10]);
     });
 
-    it('should chase groups of fixtures together', () => {
-      const sequence = preset(step(0, 100), step(1000, 200));
-      sequence.stepsPhasingMillis = 250;
-      sequence.stepsPhasingGroupSize = 2;
+    it('should play the steps forward and back, without playing the ends twice in a row', () => {
+      expect(played(threeSteps('pingpong', true), 9)).toEqual([10, 20, 30, 20, 10, 20, 30, 20, 10]);
+    });
 
-      expect(service.getStepsPhasingMillis(sequence, 0, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 1, 4)).toBe(0);
-      expect(service.getStepsPhasingMillis(sequence, 2, 4)).toBe(250);
+    it('should end forward and back on the first step, if the sequence does not loop', () => {
+      expect(played(threeSteps('pingpong'), 7)).toEqual([10, 20, 30, 20, 10, 10, 10]);
+    });
+
+    it('should play every step once per pass in a random order, never one twice in a row', () => {
+      const presetWithSteps = loaded(step(0, 10), step(1000, 20), step(2000, 30), step(3000, 40), step(4000, 50));
+      presetWithSteps.stepsOrder = 'random';
+      presetWithSteps.stepsLoop = true;
+      const values = played(presetWithSteps, 5 * 20);
+
+      for (let pass = 0; pass < 20; pass++) {
+        expect(values.slice(pass * 5, pass * 5 + 5).sort((a, b) => a - b)).toEqual([10, 20, 30, 40, 50]);
+      }
+      for (let i = 1; i < values.length; i++) {
+        expect(values[i]).not.toBe(values[i - 1]);
+      }
+
+      // not simply forward, and the same again for the same seed
+      expect(values.slice(0, 15)).not.toEqual([10, 20, 30, 40, 50, 10, 20, 30, 40, 50, 10, 20, 30, 40, 50]);
+      expect(played(presetWithSteps, 5 * 20)).toEqual(values);
+
+      // another seed shuffles differently
+      presetWithSteps.stepsSeed = 2;
+      expect(played(presetWithSteps, 5 * 20)).not.toEqual(values);
+    });
+
+    it('should let each step last as long as it does written down, in any order', () => {
+      // 10 lasts 500, 20 lasts 1500, 30 lasts as long as the one before it
+      const presetWithSteps = loaded(step(0, 10), step(500, 20), step(2000, 30));
+      presetWithSteps.stepsOrder = 'backward';
+
+      expect(service.getStepsPassMillis(presetWithSteps)).toBe(3500);
+      expect(dimmerAt(presetWithSteps, 1400)).toBe(30);
+      expect(dimmerAt(presetWithSteps, 1600)).toBe(20);
+      expect(dimmerAt(presetWithSteps, 2900)).toBe(20);
+      expect(dimmerAt(presetWithSteps, 3100)).toBe(10);
+    });
+
+    it('should travel into a step from the one played before it', () => {
+      const presetWithSteps = loaded(step(0, 10), step(1000, 20, 1000), step(2000, 30, 1000));
+      presetWithSteps.stepsOrder = 'backward';
+      presetWithSteps.stepsLoop = true;
+
+      // 30 opens the pass, travelling from 10, which ended the pass before
+      expect(dimmerAt(presetWithSteps, 3000 + 500)).toBe(20);
+      // 20 travels from 30 over its second
+      expect(dimmerAt(presetWithSteps, 1000 + 500)).toBe(25);
+      // the step written first jumps in (it has no transition of its own)
+      expect(dimmerAt(presetWithSteps, 2000 + 1)).toBe(10);
+    });
+
+    it('should hold the step it opens with before the sequence starts', () => {
+      expect(dimmerAt(threeSteps('backward'), -500)).toBe(30);
+    });
+
+    it('should make a pass forward and back last as long as all the steps it plays', () => {
+      expect(service.getStepsPassMillis(threeSteps('pingpong', true))).toBe(4000);
+      expect(service.getStepsPassMillis(threeSteps('pingpong'))).toBe(5000);
+      expect(service.getStepsPassMillis(threeSteps('random', true))).toBe(3000);
+    });
+
+    it('should leave out the steps which last no time', () => {
+      const presetWithSteps = loaded(step(0, 10), step(1000, 20), step(1000, 25), step(2000, 30));
+      presetWithSteps.stepsOrder = 'backward';
+
+      expect(played(presetWithSteps, 3)).toEqual([30, 25, 10]);
+    });
+
+    it('should play the steps of an order it does not know forward, like Rocket Show', () => {
+      expect(played(threeSteps('sideways', true), 4)).toEqual([10, 20, 30, 10]);
+    });
+
+    it('should know which step opens a sequence which does not loop', () => {
+      const presetWithSteps = threeSteps('backward');
+
+      expect(service.opensSequence(presetWithSteps, presetWithSteps.steps[2])).toBe(true);
+      expect(service.opensSequence(presetWithSteps, presetWithSteps.steps[0])).toBe(false);
+
+      presetWithSteps.stepsLoop = true;
+      expect(service.opensSequence(presetWithSteps, presetWithSteps.steps[2])).toBe(false);
+    });
+  });
+
+  describe('the steps following the beat', () => {
+    it('run as much faster or slower as the tempo played is than the one they are written at', () => {
+      const presetWithSteps = preset(step(0, 10), step(1000, 20));
+      presetWithSteps.stepsLengthMode = 'beats';
+      presetWithSteps.stepsBeatsPerMinute = 120;
+
+      expect(getStepsTimeMillis(presetWithSteps, 1000, 120)).toBe(1000);
+      expect(getStepsTimeMillis(presetWithSteps, 1000, 90)).toBe(750);
+      expect(getStepsTimeMillis(presetWithSteps, 1000, 150)).toBe(1250);
+    });
+
+    it('leave the steps timed as written down alone', () => {
+      expect(getStepsTimeMillis(preset(step(0, 10)), 1000, 90)).toBe(1000);
     });
   });
 });

@@ -164,6 +164,40 @@ describe('ProjectService with the designer API', () => {
     expect(project.presets[1].fixtureCapabilityValues).toEqual([]);
   });
 
+  it('leaves the values switched off out of the ones for a Rocket Show without steps, which would play them', () => {
+    const on = new FixtureCapabilityValue({ type: 'Zoom', valuePercentage: 0.5 });
+    const off = new FixtureCapabilityValue({ type: 'Iris', valuePercentage: 0.5, deactivated: true });
+    const first = new PresetStep();
+    first.fixtureCapabilityValues = [on, off];
+    const project = new Project();
+    project.presets = [presetWithSteps(first)];
+
+    service.writeCompatibilityValues(project);
+
+    expect(project.presets[0].fixtureCapabilityValues).toEqual([on]);
+    // the step keeps both
+    expect(first.fixtureCapabilityValues).toEqual([on, off]);
+  });
+
+  it('tells what has been saved once it is, whatever was changed meanwhile', () => {
+    spyOn(TestBed.inject(Router), 'navigate');
+    const saved: { uuid: string; state: string }[] = [];
+    service.projectSaved.subscribe((project) => saved.push(project));
+    const project = new Project({ uuid: 'show', name: 'Show' });
+
+    service.save(project);
+    project.name = 'Another name';
+    expect(saved).toEqual([]);
+    http.expectOne('project').flush({ id: 12, shareToken: 'shared' });
+    expect(saved.length).toBe(1);
+    expect(saved[0].uuid).toBe('show');
+    expect(JSON.parse(saved[0].state).name).toBe('Show');
+
+    service.save(project);
+    http.expectOne('project').flush({}, { status: 500, statusText: 'Failed' });
+    expect(saved.length).toBe(1);
+  });
+
   it('saves a project and keeps the id and the share token it is given', () => {
     const navigate = spyOn(TestBed.inject(Router), 'navigate');
     const project = new Project({ name: 'Show', presets: [{ uuid: 'p', steps: [{ uuid: 's' }] }] });

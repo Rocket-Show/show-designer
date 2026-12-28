@@ -5,12 +5,15 @@ import {
   HostBinding,
   HostListener,
   Input,
+  OnDestroy,
   OnInit,
   ViewChild,
   ViewEncapsulation,
 } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 import { BsModalService } from 'ngx-bootstrap/modal';
+import { DmxChannelsComponent } from './dmx-channels/dmx-channels.component';
+import { Observable, of } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { DesignerLayout } from './designer-layout';
 import { PreviewComponent } from './preview/preview.component';
@@ -26,8 +29,10 @@ import { FixtureService } from './services/fixture.service';
 import { HotkeyTargetExcludeService } from './services/hotkey-target-exclude.service';
 import { IntroService } from './services/intro.service';
 import { PresetService } from './services/preset.service';
+import { ProjectDraftService } from './services/project-draft.service';
 import { ProjectLoadService } from './services/project-load.service';
 import { ProjectService } from './services/project.service';
+import { SceneService } from './services/scene.service';
 import { TimelineService } from './services/timeline.service';
 import { UserEnsureLoginService } from './services/user-ensure-login.service';
 import { UserService } from './services/user.service';
@@ -41,6 +46,9 @@ import { getProjectLoadError } from './models/project-load-error';
 import { UniverseConfig } from './models/universe-config';
 import { UndoService } from './services/undo.service';
 import { LayoutService } from './services/layout.service';
+import { AiLooksService } from './services/ai-looks.service';
+import { UserDevicesComponent } from './user/user-devices/user-devices.component';
+import { EnginePreviewService } from './services/engine-preview.service';
 
 @Component({
   selector: 'lib-designer',
@@ -49,7 +57,7 @@ import { LayoutService } from './services/layout.service';
   encapsulation: ViewEncapsulation.None,
   standalone: false,
 })
-export class DesignerComponent implements OnInit, AfterViewInit {
+export class DesignerComponent implements OnInit, AfterViewInit, OnDestroy {
   @Input()
   set menuHeightPx(value: number) {
     this.configService.menuHeightPx = value;
@@ -103,6 +111,22 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   }
 
   @Input()
+  set aiLooks(value: boolean) {
+    this.configService.aiLooks = value;
+  }
+
+  @Input()
+  set aiFixtures(value: boolean) {
+    this.configService.aiFixtures = value;
+  }
+
+  // the login of the designer, or the account of the host (see ConfigService.aiAccount)
+  @Input()
+  set aiAccount(value: 'designer' | 'host') {
+    this.configService.aiAccount = value || 'designer';
+  }
+
+  @Input()
   set uniqueProjectNames(value: boolean) {
     this.configService.uniqueProjectNames = value;
   }
@@ -125,6 +149,24 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   @Input()
   set hardwarePromo(value: boolean) {
     this.configService.hardwarePromo = value;
+  }
+
+  // where engine.wasm is loaded from (see ConfigService.engineUrl): the host serves it
+  @Input()
+  set engineUrl(value: string) {
+    this.configService.engineUrl = value || this.configService.engineUrl;
+  }
+
+  // projects are opened and saved without an account as well (see ConfigService.projectsWithoutLogin)
+  @Input()
+  set projectsWithoutLogin(value: boolean) {
+    this.configService.projectsWithoutLogin = value;
+  }
+
+  // the project opened last is remembered under names of the host's own (see ConfigService.autoLoadKeyPrefix)
+  @Input()
+  set autoLoadKeyPrefix(value: string) {
+    this.configService.autoLoadKeyPrefix = value || '';
   }
 
   // the size of the menu used in the designer
@@ -172,6 +214,10 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     private hardwarePromoService: HardwarePromoService,
     public undoService: UndoService,
     public layoutService: LayoutService,
+    public aiLooksService: AiLooksService,
+    private enginePreviewService: EnginePreviewService,
+    private projectDraftService: ProjectDraftService,
+    private sceneService: SceneService,
     private elementRef: ElementRef
   ) {
     this.configService.menuHeightChanged.subscribe(() => {
@@ -182,6 +228,9 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     // language for the titles of the arrows
     this.layoutService.changed.subscribe(() => this.layout?.build());
     this.translateService.onLangChange.subscribe(() => this.layout?.build());
+
+    // the panel of the AI looks takes room from the stage and the timeline, or gives it back
+    this.aiLooksService.panelToggled.subscribe(() => setTimeout(() => this.onResize()));
   }
 
   private loadError(response: any) {
@@ -193,7 +242,13 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   }
 
   ngOnInit() {
+    // the lighting engine, which plays the preview and the DMX output (from where the host serves it, see engineUrl)
+    this.enginePreviewService.load();
+
     this.hardwarePromoService.countSession();
+
+    // two fingers on the touchpad don't go back a page (see designer.component.scss)
+    document.documentElement.classList.add('designer-open');
 
     if (localStorage.getItem('language')) {
       this.translateService.use(localStorage.getItem('language'));
@@ -205,10 +260,26 @@ export class DesignerComponent implements OnInit, AfterViewInit {
 
     const urlParams = new URLSearchParams(window.location.search);
     const projectId = urlParams.get('id');
+
+    // the link of the mail to set a new password (the address loses it as soon as a project is loaded)
+    const resetToken = urlParams.get('reset');
+    if (resetToken && this.configService.loginAvailable) {
+      this.userEnsureLoginService.setNewPassword(resetToken);
+    }
     const projectName = urlParams.get('name');
     let shareToken = urlParams.get('token');
 
-    if (projectId) {
+    // changes which were not saved: the ones of the project the address names, or the latest ones
+    const linkedTemplate = Number.parseInt(projectId, 10) === ProjectLoadService.templateProjectId;
+    this.projectDraftService.start(!projectId || linkedTemplate);
+
+    if (linkedTemplate) {
+      // a link to the template, like the designer put into the address up to October 2026 (and still kept in bookmarks
+      // and the history of the browser): it starts a new project from the template, like opening the designer without
+      // a link. Opened as the template itself, the audio files picked for its compositions were refused, as were saving
+      // it (only an admin may change the template of everyone, from the projects)
+      this.projectLoadService.template();
+    } else if (projectId) {
       // load a project by query param ID
       if (!shareToken) {
         shareToken = '';
@@ -221,7 +292,7 @@ export class DesignerComponent implements OnInit, AfterViewInit {
         }
       );
     } else if (
-      (this.userService.isLoggedIn() || !this.configService.loginAvailable) &&
+      (this.userService.isLoggedIn() || !this.configService.loginAvailable || this.configService.projectsWithoutLogin) &&
       (this.userService.getAutoLoadProjectId() || this.userService.getAutoLoadProjectName())
     ) {
       // restore the last saved project
@@ -237,10 +308,46 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     }
   }
 
+  ngOnDestroy() {
+    this.projectDraftService.stop();
+    document.documentElement.classList.remove('designer-open');
+  }
+
+  // Ask before the page is left with changes which are not saved. The browser asks in its own words, and only a user who
+  // has done something on the page.
+  @HostListener('window:beforeunload', ['$event'])
+  handleBeforeUnload(event: any) {
+    if (this.projectDraftService.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
+
   private calcTotalMenuHeight() {
     // split.js already subtracts the gutters from the rows themselves, so
     // reserving another gutter here only left dead space under the timeline
     this.totalMenuHeightPx = this.designerMenuSizePx + this.configService.menuHeightPx;
+  }
+
+  // The tip about the AI looks below their button: shown once, as soon as the project has fixtures to design for, unless
+  // the tour or the panel is open
+  showAiTip(): boolean {
+    return (
+      this.configService.aiLooks &&
+      !this.aiLooksService.panelOpen &&
+      !this.introService.showIntro &&
+      this.projectService.project?.fixtures.length > 0 &&
+      !this.aiLooksService.tipSeen
+    );
+  }
+
+  // the tip taken up (the panel opens) or put aside, for good
+  closeAiTip(tryIt: boolean) {
+    this.aiLooksService.dismissTip();
+
+    if (tryIt) {
+      this.aiLooksService.start();
+    }
   }
 
   private onResize() {
@@ -290,6 +397,12 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     this.fixturePoolService.open();
   }
 
+  // The DMX channels with the values sent on them and a fader for each. They open over the lower part of the designer,
+  // without darkening the rest, so that the preview above them shows what the faders do.
+  openDmxChannels() {
+    this.modalService.show(DmxChannelsComponent, { keyboard: true, backdrop: false, ignoreBackdropClick: true, class: 'modal-dmx' });
+  }
+
   undo() {
     this.undoService.undo();
   }
@@ -304,9 +417,16 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     }
   }
 
+  // the changes which are not saved are lost with the project: does the user want that? (without any, there is nothing to
+  // ask)
+  private letGoOfChanges(): Observable<boolean> {
+    return this.projectDraftService.hasUnsavedChanges()
+      ? this.warningDialogService.show('designer.misc.warning-proceed-unsaved')
+      : of(true);
+  }
+
   projectNew() {
-    this.warningDialogService
-      .show('designer.misc.warning-proceed-unsaved')
+    this.letGoOfChanges()
       .pipe(
         map((result) => {
           if (result) {
@@ -318,12 +438,11 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   }
 
   projectOpen() {
-    this.warningDialogService
-      .show('designer.misc.warning-proceed-unsaved')
+    this.letGoOfChanges()
       .pipe(
         map((result) => {
           if (result) {
-            this.userEnsureLoginService.login().subscribe(() => {
+            this.userEnsureLoginService.loginForProjects().subscribe(() => {
               this.modalService.show(ProjectBrowserComponent, { keyboard: true, ignoreBackdropClick: false });
             });
           }
@@ -333,7 +452,7 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   }
 
   projectSave() {
-    this.userEnsureLoginService.login().subscribe(() => {
+    this.userEnsureLoginService.loginForProjects().subscribe(() => {
       if (this.projectService.project.name) {
         // this project has been saved before -> just save it again
         this.projectService.save(this.projectService.project);
@@ -345,7 +464,7 @@ export class DesignerComponent implements OnInit, AfterViewInit {
   }
 
   projectSaveAs() {
-    this.userEnsureLoginService.login().subscribe(() => {
+    this.userEnsureLoginService.loginForProjects().subscribe(() => {
       this.modalService.show(ProjectSaveComponent, { keyboard: true, ignoreBackdropClick: false });
     });
   }
@@ -354,9 +473,13 @@ export class DesignerComponent implements OnInit, AfterViewInit {
     this.modalService.show(UserRegisterComponent, { keyboard: true, ignoreBackdropClick: false });
   }
 
+  // the devices linked with the account of the user (online only: a device holds its own account)
+  userDevices() {
+    this.modalService.show(UserDevicesComponent, { keyboard: true, ignoreBackdropClick: false, class: 'modal-lg' });
+  }
+
   projectImport() {
-    this.warningDialogService
-      .show('designer.misc.warning-proceed-unsaved')
+    this.letGoOfChanges()
       .pipe(
         map((result) => {
           if (result) {
@@ -403,7 +526,7 @@ export class DesignerComponent implements OnInit, AfterViewInit {
       return;
     }
 
-    if (this.hotkeyTargetExcludeService.exclude(event)) {
+    if (this.handleSceneStep(event) || this.hotkeyTargetExcludeService.exclude(event)) {
       return;
     }
 
@@ -432,6 +555,44 @@ export class DesignerComponent implements OnInit, AfterViewInit {
       event.stopPropagation();
       event.preventDefault();
     }
+  }
+
+  // The enter key plays the next scene of the list, shift+enter the one before: a cue after the other. It belongs to a
+  // dialog or a menu which is open, and to the host outside of the designer. (The DMX channels leave the rest of the
+  // designer to be used, and show what a scene puts on them.)
+  private handleSceneStep(event: any): boolean {
+    if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) {
+      return false;
+    }
+
+    const designer: HTMLElement = this.elementRef.nativeElement;
+    // (the DMX channels, the only dialog the key passes, are in front of the designer rather than in it)
+    const inDesigner =
+      event.target === document ||
+      event.target === document.body ||
+      designer.contains(event.target) ||
+      !!event.target.closest('modal-container');
+    const dialogs = Array.from(document.querySelectorAll('modal-container')).filter((dialog) => !dialog.querySelector('.modal-dmx'));
+
+    if (
+      !inDesigner ||
+      designer.getClientRects().length === 0 ||
+      dialogs.length > 0 ||
+      document.querySelector('.dropdown-menu.show') ||
+      this.hotkeyTargetExcludeService.excludeEnter(event)
+    ) {
+      return false;
+    }
+
+    // holding the key down doesn't race through the scenes
+    if (!event.repeat) {
+      this.sceneService.stepScene(!event.shiftKey);
+    }
+
+    event.stopPropagation();
+    event.preventDefault();
+
+    return true;
   }
 
   // Undo and redo on ctrl/cmd+z and, both of the common ways to redo, on ctrl/cmd+y and

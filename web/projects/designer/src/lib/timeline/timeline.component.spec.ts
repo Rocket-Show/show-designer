@@ -1,8 +1,7 @@
 import { HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, discardPeriodicTasks, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { ComponentFixture, discardPeriodicTasks, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
-import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
@@ -15,6 +14,7 @@ import WaveSurfer from 'wavesurfer.js';
 
 import { InlineEditComponent } from '../inline-edit/inline-edit.component';
 import { Composition } from '../models/composition';
+import { CompositionMarker } from '../models/composition-marker';
 import { Preset } from '../models/preset';
 import { Project } from '../models/project';
 import { ScenePlaybackRegion } from '../models/scene-playback-region';
@@ -26,10 +26,13 @@ import { PresetService } from '../services/preset.service';
 import { ProjectService } from '../services/project.service';
 import { SceneService } from '../services/scene.service';
 import { TimelineService } from '../services/timeline.service';
+import { UndoService } from '../services/undo.service';
 import { UserService } from '../services/user.service';
 import { WarningDialogService } from '../services/warning-dialog.service';
 import { TreeDragService } from '../tree/tree-drag.service';
 import { CompositionSettingsComponent } from './composition-settings/composition-settings.component';
+import { TimelineTempoComponent } from './timeline-tempo/timeline-tempo.component';
+import { MarkerSettingsComponent } from './marker-settings/marker-settings.component';
 import { TimelineGridComponent } from './timeline-grid/timeline-grid.component';
 import { TimelineComponent } from './timeline.component';
 
@@ -61,7 +64,7 @@ describe('TimelineComponent', () => {
     document.head.appendChild(utilities);
 
     await TestBed.configureTestingModule({
-      declarations: [TimelineComponent, InlineEditComponent],
+      declarations: [TimelineComponent, InlineEditComponent, TimelineTempoComponent],
       imports: [FormsModule, NgxBootstrapSliderModule, PopoverModule.forRoot(), TranslateModule.forRoot(), ToastrModule.forRoot()],
       providers: [
         { provide: BsModalService, useValue: { show: showModal } },
@@ -666,21 +669,30 @@ describe('TimelineComponent', () => {
   });
 
   describe('zooming', () => {
-    it('zooms in and out with the buttons and the slider, never further out than the whole composition', fakeAsync(() => {
+    it('zooms in and out with the buttons, never further out than the whole composition', fakeAsync(() => {
       render();
+      const zoomOut = () => element.querySelector<HTMLElement>('.tl-zoom-out');
+      const zoomIn = () => element.querySelector<HTMLElement>('.tl-zoom-in');
 
-      element.querySelector<HTMLElement>('.fa-search-plus').click();
+      // all the way out: it only zooms in
+      expect(zoomOut().classList).toContain('disabled');
+      expect(zoomIn().classList).not.toContain('disabled');
+
+      zoomIn().click();
       settle();
       expect(component().pxPerSecond).toBe(20);
       expect(element.querySelector<HTMLElement>('.tl-content').style.width).toBe('2200px');
+      expect(zoomOut().classList).not.toContain('disabled');
 
-      element.querySelector<HTMLElement>('.fa-search-minus').click();
+      zoomOut().click();
       settle();
       expect(component().pxPerSecond).toBe(10);
 
-      fixture.debugElement.query(By.css('mv-slider')).triggerEventHandler('change', { oldValue: 0, newValue: 60 });
+      // all the way in: it only zooms out
+      timelineService.applyZoom(200);
       settle();
-      expect(component().pxPerSecond).toBe(60);
+      expect(zoomIn().classList).toContain('disabled');
+      expect(zoomOut().classList).not.toContain('disabled');
 
       timelineService.applyZoom(5);
       settle();
@@ -1196,6 +1208,242 @@ describe('TimelineComponent', () => {
     }));
   });
 
+  describe('the markers', () => {
+    const markerElements = (): HTMLElement[] => Array.from(element.querySelectorAll<HTMLElement>('.tl-marker'));
+    const markerElement = (name: string): HTMLElement => markerElements().find((candidate) => candidate.textContent.trim() === name);
+    const markerNames = (): string[] => composition().markers.map((marker) => marker.name);
+    const markerLane = (): HTMLElement => element.querySelector('.tl-markers');
+
+    // a label at 10 seconds, and a hold point at 25 seconds
+    function addMarkers() {
+      project.compositions[0].markers = [
+        new CompositionMarker({ uuid: 'intro', name: 'Intro', positionMillis: 10000, type: 'label' }),
+        new CompositionMarker({ uuid: 'break', name: 'Break', positionMillis: 25000, type: 'hold' }),
+      ];
+    }
+
+    it('shows no lane for the markers, while there are none', fakeAsync(() => {
+      render();
+
+      expect(element.querySelector('.tl-markers-row')).toBeNull();
+      expect(frame().classList).not.toContain('tl-has-markers');
+    }));
+
+    it('draws the labels and the hold points with their names, the hold points across the tracks as well', fakeAsync(() => {
+      addMarkers();
+      render();
+
+      expect(frame().classList).toContain('tl-has-markers');
+      expect(
+        markerElements().map((marker) => [marker.textContent.trim(), marker.style.left, marker.classList.contains('tl-marker-hold')])
+      ).toEqual([
+        ['Intro', '100px', false],
+        ['Break', '250px', true],
+      ]);
+      expect(markerElement('Break').title).toBe('00:25.000 · designer.timeline.marker-type-hold');
+
+      const holdLines = Array.from(element.querySelectorAll<HTMLElement>('.tl-hold-line'));
+      expect(holdLines.map((line) => line.style.left)).toEqual(['450px']);
+    }));
+
+    it('puts a label and a hold point where the playback is, on the grid, and selects the one put there last', fakeAsync(() => {
+      render();
+      timelineService.seekToMillis(41200);
+
+      toolbarButton('fa-flag-o').click();
+      settle();
+      toolbarButton('fa-hand-paper-o').click();
+      settle();
+
+      expect(composition().markers.map((marker) => [marker.name, marker.type, marker.positionMillis])).toEqual([
+        ['designer.timeline.new-label 1', 'label', 41000],
+        ['designer.timeline.new-hold 1', 'hold', 41000],
+      ]);
+      expect(markerElements().length).toBe(2);
+      expect(timelineService.selectedMarker).toBe(composition().markers[1]);
+      expect(element.querySelector('.tl-marker-selected').classList).toContain('tl-marker-hold');
+      expect(document.activeElement).toBe(frame());
+    }));
+
+    it('selects a marker with a click, without moving it or the playback', fakeAsync(() => {
+      addMarkers();
+      render();
+      drag(clip('Chorus'), [x(40000), y(0)]);
+
+      drag(markerElement('Break'), [x(25000), 10]);
+
+      expect(timelineService.selectedMarker.name).toBe('Break');
+      expect(markerElement('Break').classList).toContain('tl-marker-selected');
+      expect(timelineService.selectedPlaybackRegion).toBeUndefined();
+      expect(composition().markers[1].positionMillis).toBe(25000);
+      expect(timelineService.getCurrentMillis()).toBe(0);
+
+      // a clip or a lane clicked selects it instead
+      drag(clip('Chorus'), [x(40000), y(0)]);
+      expect(timelineService.selectedMarker).toBeUndefined();
+      drag(markerElement('Break'), [x(25000), 10]);
+      drag(lane(1), [x(10000), y(1)]);
+      expect(timelineService.selectedMarker).toBeUndefined();
+    }));
+
+    it('moves a marker along the time, onto the grid', fakeAsync(() => {
+      addMarkers();
+      render();
+      previewLive.calls.reset();
+
+      drag(markerElement('Intro'), [x(10000), 10], [x(13000), 10], [x(15300), 10]);
+
+      expect(composition().markers[0].positionMillis).toBe(15500);
+      expect(markerElement('Intro').style.left).toBe('155px');
+      expect(timelineService.selectedMarker.name).toBe('Intro');
+      expect(previewLive).toHaveBeenCalled();
+    }));
+
+    it('jumps to the time clicked on the lane of the markers', fakeAsync(() => {
+      addMarkers();
+      render();
+
+      drag(markerLane(), [x(30000), 10]);
+
+      expect(timelineService.getCurrentMillis()).toBe(30000);
+    }));
+
+    it('removes the selected marker with the delete key', fakeAsync(() => {
+      addMarkers();
+      render();
+      drag(markerElement('Break'), [x(25000), 10]);
+
+      const event = key(frame(), 'Backspace');
+      settle();
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(markerNames()).toEqual(['Intro']);
+      expect(element.querySelector('.tl-hold-line')).toBeNull();
+      expect(region('chorus')).toBeDefined();
+    }));
+
+    it('opens the settings of a marker with a double click, or of the selected one with its button', fakeAsync(() => {
+      addMarkers();
+      render();
+      expect(element.querySelector('.card-body > .d-flex .fa-pencil')).toBeNull();
+
+      markerElement('Intro').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      expect(showModal).toHaveBeenCalledWith(
+        MarkerSettingsComponent,
+        jasmine.objectContaining({ initialState: { marker: composition().markers[0] } })
+      );
+
+      showModal.calls.reset();
+      drag(markerElement('Break'), [x(25000), 10]);
+      toolbarButton('fa-pencil').click();
+      expect(showModal).toHaveBeenCalledWith(
+        MarkerSettingsComponent,
+        jasmine.objectContaining({ initialState: { marker: composition().markers[1] } })
+      );
+    }));
+
+    it('waits at a hold point for GO, which its button gives', fakeAsync(() => {
+      addMarkers();
+      render();
+
+      toolbarButton('fa-play').click();
+      settle();
+      now = 25100;
+      (timelineService as any).followPlayback();
+      settle();
+
+      expect(timelineService.holding).toBe(true);
+      expect(component().timeLabel.nativeElement.textContent).toBe('00:25.000');
+      expect(element.querySelector('.fa-pause')).toBeNull();
+      const go = element.querySelector<HTMLElement>('.tl-go');
+      expect(go.textContent.trim()).toBe('designer.timeline.go');
+
+      now = 26000;
+      go.click();
+      settle();
+
+      expect(timelineService.holding).toBe(false);
+      expect(timelineService.playState).toBe('playing');
+      expect(element.querySelector('.tl-go')).toBeNull();
+      now = 27000;
+      expect(timelineService.getCurrentMillis()).toBe(26000);
+
+      toolbarButton('fa-pause').click();
+      settle();
+    }));
+
+    it('goes on with the play button or the space bar while it holds', fakeAsync(() => {
+      project.compositions[0].markers = [
+        new CompositionMarker({ uuid: 'first', name: 'First', positionMillis: 5000, type: 'hold' }),
+        new CompositionMarker({ uuid: 'second', name: 'Second', positionMillis: 8000, type: 'hold' }),
+      ];
+      render();
+
+      key(document, ' ');
+      now = 5100;
+      (timelineService as any).followPlayback();
+      settle();
+      expect(timelineService.heldMarker.name).toBe('First');
+
+      toolbarButton('fa-play').click();
+      settle();
+      expect(timelineService.holding).toBe(false);
+
+      now = 8200;
+      (timelineService as any).followPlayback();
+      settle();
+      expect(timelineService.heldMarker.name).toBe('Second');
+
+      const event = key(document, ' ');
+      settle();
+      expect(event.defaultPrevented).toBe(true);
+      expect(timelineService.holding).toBe(false);
+      expect(timelineService.playState).toBe('playing');
+
+      key(document, ' ');
+      expect(timelineService.playState).toBe('paused');
+    }));
+
+    it('undoes putting a marker, moving it and removing it', fakeAsync(() => {
+      // a project of today, which is put back without being migrated
+      project.version = 11;
+      render();
+      const undoService = TestBed.inject(UndoService);
+      undoService.captureChanges();
+
+      timelineService.seekToMillis(10000);
+      toolbarButton('fa-hand-paper-o').click();
+      settle();
+      undoService.captureChanges();
+      drag(markerElement('designer.timeline.new-hold 1'), [x(10000), 10], [x(20000), 10]);
+      undoService.captureChanges();
+      key(frame(), 'Delete');
+      settle();
+      undoService.captureChanges();
+      expect(composition().markers).toEqual([]);
+
+      undoService.undo();
+      redraw();
+      expect(composition().markers.map((marker) => marker.positionMillis)).toEqual([20000]);
+      expect(markerElements().map((marker) => marker.style.left)).toEqual(['200px']);
+
+      undoService.undo();
+      redraw();
+      expect(composition().markers.map((marker) => marker.positionMillis)).toEqual([10000]);
+
+      undoService.undo();
+      redraw();
+      expect(composition().markers).toEqual([]);
+      expect(element.querySelector('.tl-markers-row')).toBeNull();
+
+      undoService.redo();
+      redraw();
+      expect(markerNames()).toEqual(['designer.timeline.new-hold 1']);
+
+      flush();
+    }));
+  });
+
   describe('dragging a scene in from the scene list', () => {
     let treeDragService: TreeDragService;
 
@@ -1356,6 +1604,19 @@ describe('TimelineComponent', () => {
       expect(element.querySelector('.fa-trash')).toBeNull();
     }));
 
+    it('shows the tempo of the composition, and the one of the project without a composition', fakeAsync(() => {
+      project.beatsPerMinute = 98;
+      project.compositions[0].beatsPerMinute = 126;
+      render();
+
+      const tempo = (): HTMLInputElement => element.querySelector('.tl-tempo-input');
+      expect(tempo().value).toBe('126');
+
+      timelineService.selectedComposition = undefined;
+      fixture.detectChanges();
+      expect(tempo().value).toBe('98');
+    }));
+
     it('opens the settings of the grid', fakeAsync(() => {
       render();
 
@@ -1428,6 +1689,17 @@ describe('TimelineComponent', () => {
 
       expect(project.compositions.map((candidate) => candidate.name)).toEqual(['Song', 'Empty', 'New Composition']);
       expect(timelineService.selectedCompositionIndex).toBe(2);
+    }));
+
+    it('starts a new composition at the tempo of the project', fakeAsync(() => {
+      project.beatsPerMinute = 98;
+      render();
+
+      element.querySelector<HTMLElement>('.fa-plus-circle').closest('a').click();
+
+      expect(showModal.calls.mostRecent().args[1].initialState.composition.beatsPerMinute).toBe(98);
+      closed.next(1);
+      settle();
     }));
 
     it('looks the composition added up in Rocket Show', fakeAsync(() => {
@@ -1527,6 +1799,80 @@ describe('TimelineComponent', () => {
     }));
   });
 
+  // WaveSurfer itself, reading a song in stereo for the timeline, as the browser of a user does
+  describe('with an audio file read by WaveSurfer', () => {
+    // a WAV file of silence
+    function wav(seconds: number, channels: number, sampleRate = 44100): ArrayBuffer {
+      const frames = Math.round(seconds * sampleRate);
+      const view = new DataView(new ArrayBuffer(44 + frames * channels * 2));
+      const text = (offset: number, value: string) => [...value].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+
+      text(0, 'RIFF');
+      view.setUint32(4, 36 + frames * channels * 2, true);
+      text(8, 'WAVEfmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, channels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * channels * 2, true);
+      view.setUint16(32, channels * 2, true);
+      view.setUint16(34, 16, true);
+      text(36, 'data');
+      view.setUint32(40, frames * channels * 2, true);
+
+      return view.buffer;
+    }
+
+    async function readSong(): Promise<void> {
+      Object.assign(project.compositions[0], { syncType: 'audio', audioFileName: 'song.wav' });
+      timelineService.selectCompositionIndex(0);
+
+      fixture = TestBed.createComponent(TimelineComponent);
+      element = fixture.nativeElement;
+      element.style.display = 'block';
+      element.style.width = '1200px';
+      fixture.detectChanges();
+
+      for (let wait = 0; wait < 500 && !timelineService.waveSurfer?.isReady && !timelineService.audioFileError; wait++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+
+    it('reads a song in stereo on a screen of any pixel ratio', async () => {
+      spyOn(window, 'fetch').and.callFake(async () => new Response(wav(0.5, 2), { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+      const original = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+
+      const read: { [ratio: string]: string } = {};
+
+      try {
+        // a Windows laptop at 100 % and at 125 %, a Mac or a phone
+        for (const ratio of [1, 1.25, 2]) {
+          Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true, writable: true });
+
+          await readSong();
+
+          const waveSurfer = timelineService.waveSurfer;
+          read[ratio] = timelineService.audioFileError
+            ? 'error: ' + timelineService.audioFileErrorDetail
+            : waveSurfer.isReady
+            ? waveSurfer.getDuration().toFixed(2) + ' s, ' + waveSurfer.backend.buffer.numberOfChannels + ' channels'
+            : 'not read';
+
+          timelineService.destroyWaveSurfer();
+          fixture.destroy();
+        }
+      } finally {
+        if (original) {
+          Object.defineProperty(window, 'devicePixelRatio', original);
+        } else {
+          delete (window as any).devicePixelRatio;
+        }
+      }
+
+      expect(read).toEqual({ 1: '0.50 s, 2 channels', 1.25: '0.50 s, 2 channels', 2: '0.50 s, 2 channels' });
+    });
+  });
+
   // the timeline plays along an audio file, which WaveSurfer reads and plays
   describe('with an audio file', () => {
     let waveSurfer: any;
@@ -1538,7 +1884,6 @@ describe('TimelineComponent', () => {
         duration: 100,
         currentTime: 0,
         backend: { buffer: new AudioBuffer({ length: 8000, sampleRate: 8000, numberOfChannels: 1 }) },
-        load: jasmine.createSpy('load'),
         play: jasmine.createSpy('play'),
         pause: jasmine.createSpy('pause'),
         destroy: jasmine.createSpy('destroy'),
@@ -1548,6 +1893,8 @@ describe('TimelineComponent', () => {
         getDuration: () => waveSurfer.duration,
       };
       spyOn(WaveSurfer, 'create').and.callFake(() => waveSurfer);
+      // the file is not downloaded: the tests let WaveSurfer say that it is ready
+      spyOn(TestBed.inject(TimelineService) as any, 'loadAudioFile').and.returnValue(Promise.resolve());
 
       Object.assign(project.compositions[0], { syncType: 'audio', audioFileName: 'song.mp3' });
     });
@@ -1643,6 +1990,7 @@ describe('TimelineComponent', () => {
       const link = Array.from(element.querySelectorAll<HTMLElement>('a.text-warning')).find((candidate) =>
         candidate.textContent.includes('designer.timeline.audio-file-error')
       );
+      expect(link.textContent).toContain('(not found)');
       link.click();
 
       expect(showModal).toHaveBeenCalledWith(CompositionSettingsComponent, jasmine.objectContaining({ keyboard: false }));

@@ -3,7 +3,15 @@
     <!-- the toolbar is all that is left of a folded timeline: playing and the time still work -->
     <div class="tl-toolbar d-flex" [class.pb-3]="!folded">
       <div class="d-flex mr-3 my-auto" style="float: left">
-        <a href="#" class="btn btn-secondary m-0 p-1 mr-3" (click)="addComposition(); (false)"
+        <a
+          href="#"
+          class="btn btn-secondary m-0 p-1 mr-3"
+          (click)="addComposition(); (false)"
+          [attr.aria-label]="'designer.timeline.add-composition' | translate"
+          popover="{{ 'designer.timeline.add-composition' | translate }}"
+          container="body"
+          placement="top"
+          triggers="mouseenter:mouseleave"
           ><i class="fa fa-plus-circle fa-fw" aria-hidden="true"></i
         ></a>
 
@@ -47,37 +55,61 @@
           <a href="#" class="btn btn-primary m-0 p-1" (click)="rewind(); (false)"
             ><i class="fa fa-step-backward fa-fw" aria-hidden="true"></i
           ></a>
-          @if (timelineService.playState == 'paused') {
+          <!-- standing at a hold point, play goes on from there (GO) -->
+          @if (timelineService.playState == 'paused' || timelineService.holding) {
           <a href="#" class="btn btn-primary m-0 p-1" (click)="play(); (false)"><i class="fa fa-play fa-fw" aria-hidden="true"></i></a>
-          } @if (timelineService.playState == 'playing') {
+          } @else {
           <a href="#" class="btn btn-primary m-0 p-1" (click)="pause(); (false)"><i class="fa fa-pause fa-fw" aria-hidden="true"></i></a>
           }
         </div>
-        }
+        @if (timelineService.holding) {
+        <a
+          href="#"
+          class="btn btn-success m-0 ml-2 py-1 tl-go"
+          (click)="go(); (false)"
+          [popover]="'designer.timeline.go-hint' | translate : { name: timelineService.heldMarker.name }"
+          container="body"
+          placement="top"
+          triggers="mouseenter:mouseleave"
+          >{{ 'designer.timeline.go' | translate }}</a
+        >
+        } }
       </div>
 
       @if (timelineService.selectedComposition) {
-      <div class="d-flex w-100">
+      <div class="d-flex flex-grow-1">
         @if (timelineService.duration) {
-        <div class="my-auto mr-3">
+        <div class="my-auto mr-3 tl-time">
           <span #timeLabel style="width: 78px; text-align: left; display: inline-block; margin-left: 5px">{{
             timelineService.currentTime
           }}</span>
           <span style="display: inline-block"></span>- {{ timelineService.duration }}
         </div>
         }
-        <div class="my-auto mr-3 ml-auto" style="float: left">
-          <i (click)="timelineService.applyZoom(timelineService.zoom - 20)" class="fa fa-search-minus mr-3" aria-hidden="true"></i>
-          <mv-slider
-            style="width: 80px"
-            [tooltip]="'hide'"
-            [value]="timelineService.zoom"
-            [min]="0"
-            [max]="200"
-            [step]="20"
-            (change)="timelineService.applyZoom($event.newValue)"
-          ></mv-slider>
-          <i (click)="timelineService.applyZoom(timelineService.zoom + 20)" class="fa fa-search-plus ml-3" aria-hidden="true"></i>
+        <!-- the zoom (also Ctrl or Cmd and the mouse wheel over the tracks) -->
+        <div class="btn-group my-auto mr-3 ml-auto" role="group">
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1 tl-zoom-out"
+            [class.disabled]="timelineService.zoom <= 0"
+            (click)="timelineService.applyZoom(timelineService.zoom - 20); (false)"
+            popover="{{ 'designer.timeline.zoom-out' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-search-minus" aria-hidden="true"></i
+          ></a>
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1 tl-zoom-in"
+            [class.disabled]="timelineService.zoom >= 200"
+            (click)="timelineService.applyZoom(timelineService.zoom + 20); (false)"
+            popover="{{ 'designer.timeline.zoom-in' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-search-plus" aria-hidden="true"></i
+          ></a>
         </div>
         <!-- the exact start and end of the selected scene -->
         @if (timelineService.selectedPlaybackRegion) {
@@ -97,6 +129,41 @@
           />
         </div>
         }
+        <!-- the markers: a label or a hold point where the playback is, and the settings of the selected one -->
+        <div class="btn-group mr-3" role="group">
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1"
+            (click)="addMarker('label'); (false)"
+            popover="{{ 'designer.timeline.add-label' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-flag-o" aria-hidden="true"></i
+          ></a>
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1"
+            (click)="addMarker('hold'); (false)"
+            popover="{{ 'designer.timeline.add-hold' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-hand-paper-o" aria-hidden="true"></i
+          ></a>
+          @if (timelineService.selectedMarker) {
+          <a
+            href="#"
+            class="btn btn-secondary m-0 py-1"
+            (click)="editMarker(timelineService.selectedMarker); (false)"
+            popover="{{ 'designer.timeline.marker-settings' | translate }}"
+            container="body"
+            placement="top"
+            triggers="mouseenter:mouseleave"
+            ><i class="fa fa-pencil" aria-hidden="true"></i
+          ></a>
+          }
+        </div>
         <div class="btn-group mr-3" role="group">
           <a
             href="#"
@@ -133,6 +200,9 @@
         ></a>
       </div>
       }
+
+      <!-- the tempo, at the very right: of the composition selected, else of the project -->
+      <lib-timeline-tempo class="my-auto ml-auto pl-3"></lib-timeline-tempo>
     </div>
 
     @if (!folded && timelineService.loadingAudioFile) {
@@ -142,7 +212,10 @@
     } @if (timelineService.audioFileError) {
     <div class="w-100 d-flex">
       <a href="#" class="m-auto text-warning" (click)="compositionSettings(); (false)"
-        ><i class="fa fa-exclamation-triangle fa-fw" aria-hidden="true"></i> {{ 'designer.timeline.audio-file-error' | translate }}</a
+        ><i class="fa fa-exclamation-triangle fa-fw" aria-hidden="true"></i> {{ 'designer.timeline.audio-file-error' | translate }}
+        @if (timelineService.audioFileErrorDetail) {
+        <small class="audio-file-error-detail">({{ timelineService.audioFileErrorDetail }})</small>
+        }</a
       >
     </div>
     } @if (!folded && timelineService.selectedComposition) {
@@ -152,6 +225,7 @@
       #frame
       class="tl-frame"
       [class.tl-no-audio]="timelineService.selectedComposition.syncType === 'none'"
+      [class.tl-has-markers]="markerViews.length > 0"
       tabindex="0"
       (keydown)="onKeyDown($event)"
     >
@@ -189,6 +263,38 @@
             </div>
             <div class="tl-lane tl-wave" [ngStyle]="gridStyle" (mousedown)="onSeekStart($event)">
               <canvas #waveCanvas class="tl-canvas"></canvas>
+            </div>
+          </div>
+          }
+
+          <!-- the markers of the composition: labels, and hold points the playback stops at until GO. Click one to
+               select it, drag it to move it, double click it for its settings. -->
+          @if (markerViews.length > 0) {
+          <div class="tl-row tl-markers-row">
+            <div class="tl-head tl-markers-head">
+              <i class="fa fa-flag-o fa-fw tl-dim" aria-hidden="true"></i>
+              <span>{{ 'designer.timeline.markers' | translate }}</span>
+            </div>
+            <div class="tl-lane tl-markers" (mousedown)="onSeekStart($event)">
+              @for (view of markerViews; track view.marker.uuid) {
+              <div
+                class="tl-marker"
+                [class.tl-marker-hold]="view.hold"
+                [class.tl-marker-selected]="view.selected"
+                [style.left.px]="view.leftPx"
+                [title]="
+                  view.time +
+                  ' · ' +
+                  ((view.hold ? 'designer.timeline.marker-type-hold' : 'designer.timeline.marker-type-label') | translate)
+                "
+                (mousedown)="onMarkerMouseDown($event, view)"
+                (dblclick)="editMarker(view.marker)"
+              >
+                @if (view.labelWidthPx >= 24) {
+                <span class="tl-marker-label" [style.max-width.px]="view.labelWidthPx">{{ view.marker.name }}</span>
+                }
+              </div>
+              }
             </div>
           </div>
           }
@@ -311,6 +417,11 @@
               }
             </div>
           </div>
+
+          <!-- the playback stops at the hold points: they are drawn across the tracks -->
+          @for (view of markerViews; track view.marker.uuid) { @if (view.hold) {
+          <div class="tl-hold-line" [style.left.px]="headerWidthPx + view.leftPx"></div>
+          } }
 
           <!-- past the end of a composition without an audio file: a scene put there makes it longer -->
           @if (endPx !== undefined) {

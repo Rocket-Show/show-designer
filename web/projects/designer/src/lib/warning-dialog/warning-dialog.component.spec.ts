@@ -34,6 +34,18 @@ describe('WarningDialogComponent', () => {
     expect(fixture.nativeElement.querySelector('.card-body').textContent).toContain('Your changes will be lost.');
   });
 
+  it('says what its buttons do, unless it is told to say something else', () => {
+    const texts = () =>
+      ['.card-header', '.card-footer a', '.card-footer button'].map((part) => fixture.nativeElement.querySelector(part).textContent.trim());
+    expect(texts()).toEqual(['designer.misc.warning', 'designer.misc.cancel', 'designer.misc.ok']);
+
+    fixture.componentInstance.title = 'Unsaved changes';
+    fixture.componentInstance.cancelLabel = 'Discard';
+    fixture.componentInstance.okLabel = 'Restore';
+    fixture.detectChanges();
+    expect(texts()).toEqual(['Unsaved changes', 'Discard', 'Restore']);
+  });
+
   it('goes ahead with OK', () => {
     fixture.nativeElement.querySelector('button.btn-primary').click();
 

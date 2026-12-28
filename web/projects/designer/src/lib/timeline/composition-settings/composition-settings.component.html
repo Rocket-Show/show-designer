@@ -18,19 +18,82 @@
     </div>
   </div>
 
+  <!-- the tempo: one of its own, else the one of the project -->
+  <div class="form-group row">
+    <label class="col-lg-4 col-form-label">{{ 'designer.timeline.composition-tempo' | translate }}</label>
+    <div class="col-lg-8">
+      <div class="custom-control custom-checkbox composition-own-tempo">
+        <input
+          type="checkbox"
+          class="custom-control-input"
+          id="compositionOwnTempo"
+          [ngModel]="ownTempo"
+          (ngModelChange)="ownTempo = $event"
+        />
+        <label class="custom-control-label" for="compositionOwnTempo">{{ 'designer.timeline.composition-own-tempo' | translate }}</label>
+      </div>
+      @if (ownTempo) {
+      <div class="d-flex align-items-center mt-2">
+        <input
+          type="text"
+          inputmode="decimal"
+          class="form-control composition-tempo-input"
+          [ngModel]="tempo"
+          (ngModelChange)="tempo = $event"
+          [attr.aria-label]="'designer.timeline.tempo' | translate"
+        />
+        <span class="ml-2 text-muted">{{ 'designer.timeline.beats-per-minute' | translate }}</span>
+      </div>
+      } @else {
+      <small class="form-text text-muted composition-project-tempo">{{
+        'designer.timeline.composition-project-tempo' | translate : { bpm: projectTempo }
+      }}</small>
+      }
+    </div>
+  </div>
+
+  <!-- the time signature of the song: the bars of the timeline and of its musical grid -->
+  <div class="form-group row">
+    <label class="col-lg-4 col-form-label">{{ 'designer.timeline.time-signature' | translate }}</label>
+    <div class="col-lg-8 d-flex align-items-center">
+      <input
+        type="text"
+        inputmode="numeric"
+        class="form-control composition-time-signature"
+        [ngModel]="timeSignatureUpper"
+        (ngModelChange)="timeSignatureUpper = $event"
+        [attr.aria-label]="'designer.timeline.time-signature-beats' | translate"
+      />
+      <span class="mx-2">/</span>
+      <input
+        type="text"
+        inputmode="numeric"
+        class="form-control composition-time-signature"
+        [ngModel]="timeSignatureLower"
+        (ngModelChange)="timeSignatureLower = $event"
+        [attr.aria-label]="'designer.timeline.time-signature-note' | translate"
+      />
+    </div>
+  </div>
+
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.timeline.composition-sync-type' | translate }}</label>
-    <div class="col-lg-8 d-flex">
+    <div class="col-lg-8">
       <select class="custom-select" [ngModel]="composition.syncType" (ngModelChange)="composition.syncType = $event">
         <option value="audio">{{ 'designer.timeline.composition-sync-type-audio' | translate }}</option>
         <option value="none">{{ 'designer.timeline.composition-sync-type-none' | translate }}</option>
       </select>
+      <!-- what the choice means: a song the scenes follow, else their own clock -->
+      <small class="form-text text-muted composition-sync-hint">{{
+        (composition.syncType == 'none'
+          ? 'designer.timeline.composition-sync-type-none-hint'
+          : 'designer.timeline.composition-sync-type-audio-hint'
+        ) | translate
+      }}</small>
     </div>
   </div>
 
-  @if (composition.syncType == 'none') {
-  <p class="text-muted">{{ 'designer.timeline.composition-sync-type-none-hint' | translate }}</p>
-  } @if (composition.syncType == 'audio') {
+  @if (composition.syncType == 'audio') {
   <div class="row">
     <div class="px-3 w-100">
       <!-- playing lights in sync with the audio is what the hardware does unattended -->

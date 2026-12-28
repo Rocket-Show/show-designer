@@ -99,7 +99,8 @@ describe('SceneSettingsComponent', () => {
   it('shows the settings of the scene', () => {
     expect(element.querySelector('.modal-title').textContent).toBe('Verse');
     expect(nameInput().value).toBe('Verse');
-    expect(timeFields().map((input) => input.value)).toEqual(['500', '1500']);
+    expect(timeFields().map((input) => input.value)).toEqual(['0.5', '1.5']);
+    expect(element.textContent).toContain('designer.misc.seconds');
     expect(curveSelects().map((select) => select.value)).toEqual(['ease-in', 'snap']);
     expect(element.querySelector<HTMLInputElement>('#fadeInPre').checked).toBe(false);
     expect(element.querySelector<HTMLInputElement>('#fadeOutPost').checked).toBe(true);
@@ -121,7 +122,7 @@ describe('SceneSettingsComponent', () => {
 
   it('leaves the scene alone until OK is pressed', () => {
     type(nameInput(), 'Chorus');
-    type(timeFields()[0], '800');
+    type(timeFields()[0], '0.8');
 
     expect(scene.name).toBe('Verse');
     expect(scene.fadeInMillis).toBe(500);
@@ -130,7 +131,7 @@ describe('SceneSettingsComponent', () => {
 
   it('puts the settings into the scene on OK and shows them everywhere', () => {
     type(nameInput(), 'Chorus');
-    type(timeFields()[0], '800');
+    type(timeFields()[0], '0.8');
     type(timeFields()[1], '0');
     choose(curveSelects()[0], 'ease-out');
     choose(curveSelects()[1], 'linear');
@@ -151,6 +152,16 @@ describe('SceneSettingsComponent', () => {
     expect(scenesChanged).toHaveBeenCalled();
     expect(previewLive).toHaveBeenCalled();
     expect(hide).toHaveBeenCalled();
+  });
+
+  it('takes the fades in seconds, with a point or a comma', () => {
+    type(timeFields()[0], '2');
+    type(timeFields()[1], '2,5');
+
+    button('designer.misc.ok').click();
+
+    expect(scene.fadeInMillis).toBe(2000);
+    expect(scene.fadeOutMillis).toBe(2500);
   });
 
   it('keeps the fades for anything which is no time', () => {

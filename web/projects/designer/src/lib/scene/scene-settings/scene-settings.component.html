@@ -60,10 +60,10 @@
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.scene.settings-fade-in' | translate }}</label>
     <div class="col-lg-8 d-flex flex-wrap align-items-center">
-      <input type="text" class="form-control sd-time-field" [ngModel]="fadeInMillis" (ngModelChange)="fadeInMillis = $event" />
+      <input type="text" class="form-control sd-time-field" [ngModel]="fadeInSeconds" (ngModelChange)="fadeInSeconds = $event" />
 
       <div class="ml-2">
-        {{ 'designer.misc.ms' | translate }}
+        {{ 'designer.misc.seconds' | translate }}
       </div>
 
       <select class="form-control sd-time-field ml-4" [ngModel]="fadeInCurve" (ngModelChange)="fadeInCurve = $event">
@@ -85,10 +85,10 @@
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.scene.settings-fade-out' | translate }}</label>
     <div class="col-lg-8 d-flex flex-wrap align-items-center">
-      <input type="text" class="form-control sd-time-field" [ngModel]="fadeOutMillis" (ngModelChange)="fadeOutMillis = $event" />
+      <input type="text" class="form-control sd-time-field" [ngModel]="fadeOutSeconds" (ngModelChange)="fadeOutSeconds = $event" />
 
       <div class="ml-2">
-        {{ 'designer.misc.ms' | translate }}
+        {{ 'designer.misc.seconds' | translate }}
       </div>
 
       <select class="form-control sd-time-field ml-4" [ngModel]="fadeOutCurve" (ngModelChange)="fadeOutCurve = $event">

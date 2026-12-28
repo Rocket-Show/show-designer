@@ -12,9 +12,10 @@ import { Positioning } from '../../models/fixture';
 import { FixtureChannelValue } from '../../models/fixture-channel-value';
 import { Project } from '../../models/project';
 import { FixtureService } from '../../services/fixture.service';
-import { PreviewService } from '../../services/preview.service';
+import { PREVIEW_GLOW_LAYER, PreviewService } from '../../services/preview.service';
 import { ProjectService } from '../../services/project.service';
 import { Fixture3d } from './fixture-3d';
+import { getGoboPattern, getGoboTexture } from './gobo';
 
 // a fixture shown as a glowing bulb only, the way the preview shows the pixels of a bar
 class Bulb3d extends Fixture3d {
@@ -41,6 +42,10 @@ class Beam3d extends Fixture3d {
 
   get beamOpacity(): number {
     return this.spotlightMaterial.uniforms.opacity.value;
+  }
+
+  get lensMesh(): THREE.Mesh {
+    return (this as any).lens;
   }
 }
 
@@ -217,12 +222,93 @@ describe('Fixture3d beam', () => {
     expect(fixture3d.beamColor.r).toBeCloseTo(1, 5);
   });
 
-  it('shows no beam while the light is off', () => {
+  it('shows no beam while the light is off, and does not draw it either', () => {
     const fixture3d = beam(['Red', 'Green', 'Blue']);
+    const mesh = (fixture3d as any).spotLightBeam as THREE.Mesh;
 
     fixture3d.updatePreview(values({ Red: 0, Green: 0, Blue: 0 }), 1);
 
     expect(fixture3d.beamOpacity).toBe(0);
+    expect(mesh.visible).toBe(false);
+
+    fixture3d.updatePreview(values({ Red: 255, Green: 0, Blue: 0 }), 1);
+
+    expect(mesh.visible).toBe(true);
+  });
+
+  it('tells its shader where its cone of light is, and is drawn only a little beyond the stage floor', () => {
+    const fixture3d = beam(['Red', 'Green', 'Blue']);
+    const mesh = (fixture3d as any).spotLightBeam as THREE.Mesh;
+    const group = (fixture3d as any).spotlightGroup as THREE.Object3D;
+    const uniforms = (fixture3d as any).spotlightMaterial.uniforms;
+    const farEnd = () => {
+      const positions = mesh.geometry.getAttribute('position');
+      let far = 0;
+
+      for (let i = 0; i < positions.count; i++) {
+        far = Math.max(far, positions.getZ(i));
+      }
+
+      return far;
+    };
+    TestBed.inject(PreviewService).stageFloor.set(300, 200, 30);
+
+    // hanging high above the stage, pointing down: the whole beam
+    group.position.set(0, 500, 0);
+    group.updateMatrixWorld(true);
+    mesh.onBeforeRender(undefined, undefined, undefined, undefined, undefined, undefined);
+
+    expect(uniforms.axis.value.y).toBeCloseTo(-1, 5);
+    expect(uniforms.beamLength.value).toBeCloseTo(100, 5);
+    expect(uniforms.beamStart.value).toBeCloseTo(0.1 / 0.1668, 5);
+    expect(uniforms.apex.value.y).toBeCloseTo(500 - 0.02 + 0.1 / 0.1668, 3);
+    expect(uniforms.stageFloor.value.toArray()).toEqual([300, 200, 30]);
+    expect(uniforms.time.value).toBeGreaterThan(0);
+    expect(farEnd()).toBeCloseTo(100, 5);
+
+    // 30 above the floor: drawn as far as a little beyond it
+    group.position.set(0, 60, 0);
+    group.updateMatrixWorld(true);
+    mesh.onBeforeRender(undefined, undefined, undefined, undefined, undefined, undefined);
+
+    expect(farEnd()).toBeGreaterThan(30);
+    expect(farEnd()).toBeLessThan(60);
+
+    // beside the stage, as far as the ground
+    group.position.set(1000, 60, 0);
+    group.updateMatrixWorld(true);
+    mesh.onBeforeRender(undefined, undefined, undefined, undefined, undefined, undefined);
+
+    expect(farEnd()).toBeGreaterThan(60);
+
+    // pointing sideways: the whole beam
+    group.rotation.z = Math.PI / 2;
+    group.updateMatrixWorld(true);
+    mesh.onBeforeRender(undefined, undefined, undefined, undefined, undefined, undefined);
+
+    expect(farEnd()).toBeCloseTo(100, 5);
+  });
+
+  it('adds its light to what is behind it, and to the other beams it crosses', () => {
+    expect((beam(['Red', 'Green', 'Blue']) as any).spotlightMaterial.blending).toBe(THREE.AdditiveBlending);
+  });
+
+  it('lights its lens at the start of the beam in its color, which glows', () => {
+    const fixture3d = beam(['Dimmer', 'Red', 'Green', 'Blue']);
+    const lensColor = () => (fixture3d.lensMesh.material as THREE.MeshBasicMaterial).color;
+
+    fixture3d.updatePreview(values({ Dimmer: 255, Red: 255, Green: 0, Blue: 0 }), 1);
+
+    expect(fixture3d.lensMesh.parent).toBe((fixture3d as any).spotlightGroup);
+    expect(fixture3d.lensMesh.layers.isEnabled(PREVIEW_GLOW_LAYER)).toBe(true);
+    expect(lensColor().r).toBeCloseTo(1, 5);
+
+    // half as bright with the dimmer at half, dark glass while off
+    fixture3d.updatePreview(values({ Dimmer: 127.5, Red: 255, Green: 0, Blue: 0 }), 1);
+    expect(lensColor().r).toBeCloseTo(0.5, 2);
+
+    fixture3d.updatePreview(values({ Dimmer: 0, Red: 255, Green: 0, Blue: 0 }), 1);
+    expect(lensColor().getHex()).toBe(0x15171c);
   });
 });
 
@@ -379,11 +465,14 @@ describe('Fixture3d placed on the stage', () => {
 
   it('frees its materials', () => {
     const material: THREE.ShaderMaterial = (fixture3d as any).spotlightMaterial;
+    const lensMaterial: THREE.Material = (fixture3d as any).lensMaterial;
     spyOn(material, 'dispose');
+    spyOn(lensMaterial, 'dispose');
 
     fixture3d.destroy();
 
     expect(material.dispose).toHaveBeenCalled();
+    expect(lensMaterial.dispose).toHaveBeenCalled();
   });
 });
 
@@ -509,5 +598,83 @@ describe('Fixture3d emitters and filters', () => {
     // full magenta and yellow let red through only
     fixture3d.updatePreview(values({ Cyan: 0, Magenta: 255, Yellow: 255 }), 1);
     expect(fixture3d.glow.getHex()).toBe(0xff0000);
+  });
+});
+
+// The beam opens as wide as the lens and the zoom of the fixture open it, and shows the gobo its wheel sits on.
+describe('Fixture3d zoom and gobo', () => {
+  let fixture3d: Beam3d;
+
+  beforeEach(() => {
+    configureTestingModule();
+
+    TestBed.inject(ProjectService).project = new Project({
+      fixtureProfiles: [
+        {
+          uuid: 'test/spot',
+          name: 'Spot',
+          physical: { lens: { degreesMinMax: [10, 30] } },
+          availableChannels: {
+            Dimmer: { capability: { type: 'Intensity' } },
+            Zoom: { capability: { type: 'Zoom', angleStart: 'narrow', angleEnd: 'wide' } },
+            'Gobo Wheel': {
+              capabilities: [
+                { dmxRange: [0, 9], type: 'WheelSlot', slotNumber: 1 },
+                { dmxRange: [10, 255], type: 'WheelSlot', slotNumber: 2 },
+              ],
+            },
+          },
+          wheels: { 'Gobo Wheel': { slots: [{ type: 'Open' }, { type: 'Gobo', name: 'Stars' }] } },
+          modes: [{ name: 'mode', shortName: 'mode', channels: ['Dimmer', 'Zoom', 'Gobo Wheel'] }],
+        },
+      ],
+      fixtures: [{ uuid: 'fixture-1', profileUuid: 'test/spot', modeShortName: 'mode', dmxFirstChannel: 0, positioning: 'topFront' }],
+    });
+    const fixtureService = TestBed.inject(FixtureService);
+    fixtureService.updateCachedFixtures();
+    fixture3d = new Beam3d(fixtureService, TestBed.inject(PreviewService), fixtureService.cachedFixtures[0]);
+  });
+
+  function show(zoom: number, gobo: number) {
+    fixture3d.updatePreview(
+      [
+        Object.assign(new FixtureChannelValue(), { channelName: 'Dimmer', value: 255 }),
+        Object.assign(new FixtureChannelValue(), { channelName: 'Zoom', value: zoom }),
+        Object.assign(new FixtureChannelValue(), { channelName: 'Gobo Wheel', value: gobo }),
+      ],
+      1
+    );
+  }
+
+  function uniforms(): any {
+    return (fixture3d as any).spotlightMaterial.uniforms;
+  }
+
+  it('opens the beam and its light from narrow to wide with the zoom', () => {
+    show(0, 0);
+    expect(uniforms().tanAngle.value).toBeCloseTo(Math.tan(THREE.MathUtils.degToRad(5)), 10);
+    expect(uniforms().cos2.value).toBeCloseTo(1 / (1 + Math.tan(THREE.MathUtils.degToRad(5)) ** 2), 10);
+    expect((fixture3d as any).spotLight.angle).toBeCloseTo(THREE.MathUtils.degToRad(10), 10);
+
+    show(255, 0);
+    expect(uniforms().tanAngle.value).toBeCloseTo(Math.tan(THREE.MathUtils.degToRad(15)), 10);
+    expect((fixture3d as any).spotLight.angle).toBeCloseTo(THREE.MathUtils.degToRad(30), 10);
+  });
+
+  it('shows the gobo the wheel sits on, and leaves its pattern on the floor to the beam', () => {
+    show(0, 0);
+    expect(fixture3d.showsGobo).toBe(false);
+    expect(uniforms().goboOn.value).toBe(0);
+    const openIntensity = (fixture3d as any).spotLight.intensity;
+
+    show(0, 100);
+    expect(fixture3d.showsGobo).toBe(true);
+    expect(uniforms().goboOn.value).toBe(1);
+    expect(uniforms().goboMap.value).toBe(getGoboTexture(getGoboPattern('Stars', 2)));
+    expect((fixture3d as any).spotLight.intensity).toBeLessThan(openIntensity);
+
+    show(0, 0);
+    expect(uniforms().goboOn.value).toBe(0);
+    expect((fixture3d as any).spotLight.intensity).toBe(openIntensity);
   });
 });

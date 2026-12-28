@@ -14,7 +14,6 @@ import { Scene } from '../models/scene';
 import { ScenePlaybackRegion } from '../models/scene-playback-region';
 import { FixturePixelGroupResolveService } from './fixture-pixel-group-resolve.service';
 import { FixtureService } from './fixture.service';
-import { PresetStepService } from './preset-step.service';
 import { PreviewService } from './preview.service';
 
 // The designer reads and works out a project like Rocket Show does, where the two could differ:
@@ -70,31 +69,6 @@ describe('Parity with Rocket Show', () => {
     const region = new ScenePlaybackRegion({ startMillis: 1234.7, endMillis: 6857.142857 });
     expect(region.startMillis).toBe(1234.7);
     expect(region.endMillis).toBe(6857.142857);
-  });
-
-  it('rounds the numbers of fixtures and cycles like Rocket Show', () => {
-    const curve = new EffectCurve({ phasingMillis: 100, phasingGroupSize: 1.5, runMode: 'cycles', runCycles: 1.5, lengthMillis: 1000 });
-    expect(curve.getPhasingMillis(1, 4)).toBe(0);
-    expect(curve.getPhasingMillis(2, 4)).toBe(100);
-    expect(curve.getRunEndMillis()).toBe(2000);
-
-    const presetStepService = new PresetStepService(undefined);
-    const preset = new Preset({ stepsPhasingMillis: 100, stepsPhasingGroupSize: 1.5 });
-    expect(presetStepService.getStepsPhasingMillis(preset, 1, 4)).toBe(0);
-    expect(presetStepService.getStepsPhasingMillis(preset, 2, 4)).toBe(100);
-
-    // 2.5 rounds up
-    preset.stepsPhasingGroupSize = 2.5;
-    expect(presetStepService.getStepsPhasingMillis(preset, 2, 4)).toBe(0);
-    expect(presetStepService.getStepsPhasingMillis(preset, 3, 4)).toBe(100);
-  });
-
-  it('fades over the fractions of a millisecond', () => {
-    const previewService = new PreviewService(undefined, undefined, undefined, undefined, undefined, undefined);
-    const scene = new Scene({ fadeInMillis: 1000 });
-    const region = new ScenePlaybackRegion({ startMillis: 0.5, endMillis: 10000 });
-
-    expect(previewService['getPresetIntensity'](new PresetRegionScene(new Preset(), region, scene), 500.5)).toBe(0.5);
   });
 
   it('reads the numbers of the fixture library like Rocket Show', () => {

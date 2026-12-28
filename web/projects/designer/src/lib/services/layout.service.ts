@@ -25,8 +25,9 @@ const defaultShares: { [key: string]: number } = {
 
 // the layouts picked in the View menu, each for a way of working on the show
 const layouts: { [name in LayoutName]: Layout } = {
-  // everything open
-  default: { folded: [], shares: {} },
+  // everything open but the timeline, which shows only its toolbar until a composition is added (see
+  // TimelineComponent.openCompositionSettings)
+  default: { folded: ['timeline'], shares: {} },
   // editing the presets: the timeline only shows its toolbar
   presets: { folded: ['timeline'], shares: { 'row-0': 42, 'row-1': 58 } },
   // putting the scenes on the timeline: the scene list stays, the presets fold away
@@ -68,7 +69,8 @@ export class LayoutService {
     timeline: 'fa fa-align-left',
   };
 
-  folded: LayoutPanel[] = [];
+  // the designer starts with the default layout (a layout kept in the browser goes before it, see restore)
+  folded: LayoutPanel[] = layouts.default.folded.slice();
   shares: { [key: string]: number } = { ...defaultShares };
 
   // the layout picked last, as long as nothing has been changed by hand since

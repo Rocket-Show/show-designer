@@ -3,10 +3,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
-import { BsModalRef } from 'ngx-bootstrap/modal';
+import { BsModalRef, BsModalService } from 'ngx-bootstrap/modal';
 import { Subject } from 'rxjs';
 
 import { UserService } from '../../services/user.service';
+import { UserPasswordResetComponent } from '../user-password-reset/user-password-reset.component';
 import { UserLoginComponent } from './user-login.component';
 
 // The login of a user who registered before, which goes on with what it was required for
@@ -16,6 +17,7 @@ describe('UserLoginComponent', () => {
   let fixture: ComponentFixture<UserLoginComponent>;
   let http: HttpTestingController;
   let hide: jasmine.Spy;
+  let show: jasmine.Spy;
 
   function clearStorage() {
     for (const key of keys) {
@@ -26,11 +28,17 @@ describe('UserLoginComponent', () => {
   beforeEach(async () => {
     clearStorage();
     hide = jasmine.createSpy('hide');
+    show = jasmine.createSpy('show');
 
     TestBed.configureTestingModule({
       declarations: [UserLoginComponent],
       imports: [FormsModule, TranslateModule.forRoot()],
-      providers: [{ provide: BsModalRef, useValue: { hide } }, provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        { provide: BsModalRef, useValue: { hide } },
+        { provide: BsModalService, useValue: { show } },
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
     });
 
     http = TestBed.inject(HttpTestingController);
@@ -84,7 +92,9 @@ describe('UserLoginComponent', () => {
     expect(field('email').disabled).toBe(true);
     expect(fixture.nativeElement.querySelector('button[type=submit] .fa-spinner')).not.toBeNull();
 
-    http.expectOne('login?email=user%40example.com&password=secret').flush({ token: 'token', username: 'Moritz' });
+    http
+      .expectOne((request) => request.url === 'login' && request.body === 'email=user%40example.com&password=secret')
+      .flush({ token: 'token', username: 'Moritz' });
 
     expect(TestBed.inject(UserService).isLoggedIn()).toBe(true);
     expect(hide).toHaveBeenCalled();
@@ -97,7 +107,9 @@ describe('UserLoginComponent', () => {
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 
-    http.expectOne('login?email=user%40example.com&password=secret').flush({ token: 'token', username: 'Moritz' });
+    http
+      .expectOne((request) => request.url === 'login' && request.body === 'email=user%40example.com&password=secret')
+      .flush({ token: 'token', username: 'Moritz' });
     expect(hide).toHaveBeenCalled();
   });
 
@@ -124,6 +136,21 @@ describe('UserLoginComponent', () => {
     fixture.detectChanges();
 
     expect(shownError()).toBe('designer.user.error.internal');
+  });
+
+  it('offers a link to set a new password, to the address typed so far', async () => {
+    const subject = new Subject<void>();
+    fixture.componentInstance.subject = subject;
+    type('email', 'user@example.com');
+    await fixture.whenStable();
+
+    fixture.nativeElement.querySelector('.user-forgot-password').click();
+
+    expect(hide).toHaveBeenCalled();
+    expect(show).toHaveBeenCalledWith(
+      UserPasswordResetComponent,
+      jasmine.objectContaining({ initialState: { mode: 'request', email: 'user@example.com', subject } })
+    );
   });
 
   it('is closed without logging in', () => {

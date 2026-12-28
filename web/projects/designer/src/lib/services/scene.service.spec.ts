@@ -71,6 +71,53 @@ describe('SceneService', () => {
     expect(service.sceneIsSelected(scene('chorus'))).toBe(false);
   });
 
+  it('goes through the scenes one by one, up to the ends of the list', () => {
+    project.scenes.push(new Scene({ uuid: 'outro', name: 'Outro', sortIndex: 2 }));
+    let stepped = 0;
+    service.sceneStepped.subscribe(() => stepped++);
+    const playing = () => service.selectedScenes.map((selected) => selected.uuid);
+
+    // none is played yet
+    service.stepScene(true);
+    expect(playing()).toEqual(['verse']);
+    service.stepScene(true);
+    expect(playing()).toEqual(['chorus']);
+    expect(project.selectedSceneUuids).toEqual(['chorus']);
+    service.stepScene(true);
+    service.stepScene(true);
+    expect(playing()).toEqual(['outro']);
+    expect(stepped).toBe(3);
+
+    // several scenes at once: the ones next to them
+    service.selectScenes([scene('outro'), scene('chorus')]);
+    service.stepScene(false);
+    expect(playing()).toEqual(['verse']);
+    service.stepScene(false);
+    expect(playing()).toEqual(['verse']);
+  });
+
+  it('fades to the scene next to the one played, and switches at once to one which is selected', () => {
+    const played: { from: string[]; to: string[]; fading: boolean }[] = [];
+    const uuids = (scenes: Scene[]) => scenes.map((played) => played.uuid);
+    service.scenesPlayed.subscribe(({ from, to, fading }) => played.push({ from: uuids(from), to: uuids(to), fading }));
+
+    service.selectScene(0);
+    service.stepScene(true);
+    service.selectScenes([scene('verse')]);
+
+    expect(played).toEqual([
+      { from: [], to: ['verse'], fading: false },
+      { from: ['verse'], to: ['chorus'], fading: true },
+      { from: ['chorus'], to: ['verse'], fading: false },
+    ]);
+  });
+
+  it('does nothing without a scene to go to', () => {
+    project.scenes = [];
+    service.stepScene(true);
+    expect(service.selectedScenes).toEqual([]);
+  });
+
   it('layers the presets of a scene once each, leaving out the missing ones', () => {
     expect(service.getScenePresets(scene('verse')).map((preset) => preset.uuid)).toEqual(['red', 'blue']);
     expect(service.getScenePresets(scene('chorus')).map((preset) => preset.uuid)).toEqual(['blue']);

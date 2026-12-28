@@ -2,28 +2,19 @@ import { Injectable, OnDestroy } from '@angular/core';
 import { Subject, Subscription } from 'rxjs';
 import * as THREE from 'three';
 import { CachedFixture } from '../models/cached-fixture';
-import { EffectCurve } from '../models/effect-curve';
-import { FixtureCapabilityType } from '../models/fixture-capability';
 import { FixtureChannelValue } from '../models/fixture-channel-value';
 import { Preset } from '../models/preset';
-import { getPresetTimes, getSceneTimes, PresetRegionScene } from '../models/preset-region-scene';
+import { Scene } from '../models/scene';
+import { ScenePlaybackRegion } from '../models/scene-playback-region';
+import { PresetRegionScene } from '../models/preset-region-scene';
 import { PresetStep } from '../models/preset-step';
 import { PresetStepState } from '../models/preset-step-state';
-import { applyTransitionCurve } from '../models/transition-curve';
-import { isOverridingCapabilityType, isPositionedCapabilityType } from '../models/capability-position';
-import { EffectPanTilt } from '../models/effect-pan-tilt';
-import { getMaintenanceCapability, MaintenanceAction } from '../models/maintenance';
-import {
-  getAxisChannelValue,
-  getAxisRange,
-  getPresetPanTiltDegrees,
-  getStagePlacements,
-  isPanTilt,
-  PanTiltContext,
-} from '../models/pan-tilt';
-import { getFixtureCapabilityValues } from '../models/subtractive-color';
-import { getIdentifyCapabilityValues } from '../models/identify';
-import { FixtureService } from './fixture.service';
+import { getStepsTimeMillis } from '../models/preset-steps-order';
+import { AudioFrames } from '../models/pixel-audio';
+import { demoAudioFrames } from '../models/pixel-audio-analysis';
+import { EnginePreviewService } from './engine-preview.service';
+import { GoboPatternChoice } from '../models/gobo-pattern-choice';
+import { getHeldMillis } from '../models/composition-hold';
 import { PresetService } from './preset.service';
 import { PresetStepService } from './preset-step.service';
 import { ProjectService } from './project.service';
@@ -39,6 +30,12 @@ export const PREVIEW_FIXTURE_EMISSIVE = 0x0d0e11;
 export const PREVIEW_FIXTURE_SELECTED_COLOR = 0x7a3a05; // --sd-primary, darkened
 export const PREVIEW_FIXTURE_SELECTED_EMISSIVE = 0xfd7e14; // --sd-primary
 
+// remembers whether the lights of the 3d preview glow, across sessions
+const PREVIEW_GLOW_STORAGE_KEY = 'previewGlow';
+
+// the layer of the scene the lights which glow are on as well (the LEDs and the lenses), see PreviewComponent.render
+export const PREVIEW_GLOW_LAYER = 1;
+
 @Injectable({
   providedIn: 'root',
 })
@@ -51,6 +48,26 @@ export class PreviewService implements OnDestroy {
 
   public scene: THREE.Scene;
 
+  // The frames of the audio the pixel effects follow, if they are given (e.g. by a test). Otherwise the ones of the
+  // composition while the timeline plays it, and a beat to show what they do while it doesn't.
+  public audioFrames: AudioFrames;
+
+  // Whether the lights glow in the 3d preview, the way they do in the dark (it costs a bit of performance). On unless
+  // it was turned off.
+  public glow = localStorage.getItem(PREVIEW_GLOW_STORAGE_KEY) !== 'false';
+
+  // the glow left out while the designer is open, because the preview got too slow with it (see
+  // PreviewComponent.watchGlow), until it is switched on again
+  public glowSuspended = false;
+
+  // switched on again after that: it stays on, however slow the preview is
+  public glowKept = false;
+
+  // do the lights glow right now?
+  get glowing(): boolean {
+    return this.glow && !this.glowSuspended;
+  }
+
   private stageMeshes: THREE.Mesh[] = [];
 
   // a spot on the stage being picked with a click into the 3D preview (e.g. to aim the moving heads at), and the spot
@@ -61,13 +78,33 @@ export class PreviewService implements OnDestroy {
   fixtureMaterial: THREE.MeshStandardMaterial;
   fixtureSelectedMaterial: THREE.MeshLambertMaterial;
 
+  // half the width and half the depth of the stage floor and how high it is, where the beams end (see updateStage)
+  public stageFloor = new THREE.Vector3(300, 300, 0);
+
+  // the patterns picked for the gobos of the fixture models, which the preview shows them with
+  get goboPatterns(): GoboPatternChoice[] {
+    return this.projectService?.project?.goboPatterns || [];
+  }
+
+  public setGlow(glow: boolean) {
+    this.glowKept = glow && this.glowSuspended;
+    this.glowSuspended = false;
+    this.glow = glow;
+    localStorage.setItem(PREVIEW_GLOW_STORAGE_KEY, glow ? 'true' : 'false');
+  }
+
+  // The scene of the AI looks being previewed (see AiLooksPanelComponent): the stage plays it in place of the scenes or
+  // the preset picked, like a scene triggered at the moment it was picked, until the preview ends. Neither the scene
+  // nor its presets are in the project.
+  private aiPreview: { scene: Scene; presets: Preset[]; region: ScenePlaybackRegion };
+
   constructor(
     private presetService: PresetService,
     private presetStepService: PresetStepService,
-    private fixtureService: FixtureService,
     private sceneService: SceneService,
     private timelineService: TimelineService,
-    private projectService: ProjectService
+    private projectService: ProjectService,
+    private enginePreviewService?: EnginePreviewService
   ) {
     this.stageMaterial = new THREE.MeshStandardMaterial({
       color: PREVIEW_STAGE_COLOR,
@@ -88,30 +125,39 @@ export class PreviewService implements OnDestroy {
     });
   }
 
-  private getAlreadyCalculatedFixture(fixtures: CachedFixture[], fixtureIndex: number): CachedFixture {
-    // Has this fixture already been calculated (same universe and dmx start address as a fixture before)
-    // --> return it
-    for (let i = 0; i < fixtureIndex; i++) {
-      const calculatedFixture = fixtures[i];
+  // Plays the passed scene of the AI looks with its presets (the topmost one first) on the stage, faded in and running
+  // from the passed time on (see aiPreview)
+  previewAiScene(scene: Scene, presets: Preset[], timeMillis: number) {
+    this.aiPreview = { scene, presets, region: new ScenePlaybackRegion({ startMillis: timeMillis, endMillis: Infinity }) };
+    this.enginePreviewService?.previewAiScene(scene, presets, timeMillis);
+  }
 
-      if (
-        calculatedFixture.fixture.dmxUniverseUuid === fixtures[fixtureIndex].fixture.dmxUniverseUuid &&
-        calculatedFixture.fixture.dmxFirstChannel === fixtures[fixtureIndex].fixture.dmxFirstChannel &&
-        ((!calculatedFixture.pixel?.key && !fixtures[fixtureIndex].pixel?.key) ||
-          calculatedFixture.pixel?.key === fixtures[fixtureIndex].pixel?.key)
-      ) {
-        return calculatedFixture;
-      }
-    }
+  endAiPreview() {
+    this.aiPreview = undefined;
+    this.enginePreviewService?.endAiScene();
+  }
 
-    return undefined;
+  // the scene of the AI looks the stage plays, if it plays one
+  get aiPreviewScene(): Scene {
+    return this.aiPreview?.scene;
+  }
+
+  // The hold points of the timeline a preset runs on through: none for a scene of the AI looks, which plays outside the
+  // timeline
+  private getHolds(preset: PresetRegionScene) {
+    return this.aiPreview && preset.region === this.aiPreview.region ? [] : this.timelineService.holds;
   }
 
   public getPresets(timeMillis: number): PresetRegionScene[] {
     // Get relevant presets in correct order to process with their corresponding scene, if available
     let presets: PresetRegionScene[] = [];
 
-    if (this.timelineService.playState === 'playing') {
+    if (this.aiPreview && this.timelineService.playState !== 'playing') {
+      // the topmost preset is the last one to play, over the ones below it
+      for (let index = this.aiPreview.presets.length - 1; index >= 0; index--) {
+        presets.push(new PresetRegionScene(this.aiPreview.presets[index], this.aiPreview.region, this.aiPreview.scene));
+      }
+    } else if (this.timelineService.playState === 'playing') {
       // Only use active presets in current regions
       presets = this.timelineService.getPresetsInTime(timeMillis);
     } else {
@@ -145,52 +191,6 @@ export class PreviewService implements OnDestroy {
     return presets;
   }
 
-  private mixChannelValue(
-    existingChannelValues: FixtureChannelValue[],
-    channelValue: FixtureChannelValue,
-    intensityPercentage: number,
-    defaultValue: number = 0
-  ) {
-    let newValue: number = channelValue.value;
-    let existingValue: number = defaultValue;
-
-    if (intensityPercentage < 1) {
-      // We need to mix a possibly existing value (or the default value 0) with the new value (fading)
-
-      // Get the existent value for this property
-      for (const existingChannelValue of existingChannelValues) {
-        if (
-          existingChannelValue.channelName === channelValue.channelName &&
-          existingChannelValue.profileUuid === channelValue.profileUuid
-        ) {
-          existingValue = existingChannelValue.value;
-          break;
-        }
-      }
-
-      // Mix the existing value with the new value
-      newValue = existingValue * (1 - intensityPercentage) + newValue * intensityPercentage;
-    }
-
-    // Remove the existent value, if available
-    for (let i = 0; i < existingChannelValues.length; i++) {
-      if (
-        existingChannelValues[i].channelName === channelValue.channelName &&
-        existingChannelValues[i].profileUuid === channelValue.profileUuid
-      ) {
-        existingChannelValues.splice(i, 1);
-        break;
-      }
-    }
-
-    // Add the new value
-    const fixtureChannelValue = new FixtureChannelValue();
-    fixtureChannelValue.channelName = channelValue.channelName;
-    fixtureChannelValue.profileUuid = channelValue.profileUuid;
-    fixtureChannelValue.value = newValue;
-    existingChannelValues.push(fixtureChannelValue);
-  }
-
   // where the preset itself starts, which is what its steps are timed against. The
   // fades may reach outside it, but a step at 0 belongs to the preset's own start.
   private getPresetStartMillis(preset: PresetRegionScene): number {
@@ -204,14 +204,39 @@ export class PreviewService implements OnDestroy {
   // the values a preset applies at the passed time. While nothing is playing, the
   // panels are editing one step of the selected preset, so that is the one to show:
   // the sequence only runs on the timeline, or when the designer asks to watch it.
-  private getPresetStepState(preset: PresetRegionScene, timeMillis: number): PresetStepState {
+  //
+  // The steps run from the start of the preset, also through the holds of the timeline, as written down or (following
+  // the beat) as much faster or slower as the tempo is than the one they are written at. A chase shifts them by the
+  // passed time of the steps of a fixture.
+  private getPresetStepState(preset: PresetRegionScene, timeMillis: number, phasingMillis = 0): PresetStepState {
+    const followsBeat = preset.preset.stepsLengthMode === 'beats';
+
     if (preset.region) {
-      return this.presetStepService.getStateAtMillis(preset.preset, timeMillis - this.getPresetStartMillis(preset));
+      const startMillis = this.getPresetStartMillis(preset);
+      const heldMillis = getHeldMillis(this.getHolds(preset), startMillis, timeMillis);
+
+      if (followsBeat) {
+        const presetTimeMillis = timeMillis - startMillis + heldMillis;
+        return this.presetStepService.getStateAtMillis(
+          preset.preset,
+          getStepsTimeMillis(preset.preset, presetTimeMillis, this.getBeatsPerMinute()) - phasingMillis
+        );
+      }
+
+      return this.presetStepService.getStateAtMillis(preset.preset, timeMillis - phasingMillis - startMillis + heldMillis);
     }
 
     if (this.presetService.stepPreviewRunning) {
       // the sequence was started by hand, so it runs from the point it was started at
-      return this.presetStepService.getStateAtMillis(preset.preset, timeMillis - this.presetService.stepPreviewStartMillis);
+      if (followsBeat) {
+        const presetTimeMillis = timeMillis - this.presetService.stepPreviewStartMillis;
+        return this.presetStepService.getStateAtMillis(
+          preset.preset,
+          getStepsTimeMillis(preset.preset, presetTimeMillis, this.getBeatsPerMinute()) - phasingMillis
+        );
+      }
+
+      return this.presetStepService.getStateAtMillis(preset.preset, timeMillis - phasingMillis - this.presetService.stepPreviewStartMillis);
     }
 
     if (preset.preset.steps.length === 0) {
@@ -223,559 +248,43 @@ export class PreviewService implements OnDestroy {
     return this.presetStepService.getStepState(this.presetService.getEditStep(preset.preset));
   }
 
-  private getPresetIntensity(preset: PresetRegionScene, timeMillis: number): number {
-    // When fading is in progress (on preset or scene-level), the current preset does not
-    // fully cover underlying values.
-    // -> 0 = no covering at all, 1 = fully cover (no fading)
-    let intensityPercentageScene = 1;
-    let intensityPercentagePreset = 1;
-
-    if (preset.scene) {
-      // the dimmer holds the scene below full for as long as it plays, whether it sits
-      // on the timeline or is only being watched in the preview
-      intensityPercentageScene = preset.scene.dimmer;
-    }
-
-    if (preset.region && preset.scene) {
-      // Fade out is stronger than fade in (if they overlap)
-
-      // Take away intensity for scene fading
-      const sceneTimes = getSceneTimes(preset.scene, preset.region);
-      const sceneStartMillis = sceneTimes.startMillis;
-      const sceneEndMillis = sceneTimes.endMillis;
-
-      // the curve maps how far the fade has come to how much of the intensity it has
-      // already handed over, which shapes a fade out just as well as a fade in
-      if (timeMillis > sceneEndMillis - preset.scene.fadeOutMillis && timeMillis < sceneEndMillis) {
-        // Scene fades out
-        intensityPercentageScene *= applyTransitionCurve(
-          preset.scene.fadeOutCurve,
-          (sceneEndMillis - timeMillis) / preset.scene.fadeOutMillis
-        );
-      } else if (timeMillis < sceneStartMillis + preset.scene.fadeInMillis && timeMillis > sceneStartMillis) {
-        // Scene fades in
-        intensityPercentageScene *= applyTransitionCurve(
-          preset.scene.fadeInCurve,
-          (timeMillis - sceneStartMillis) / preset.scene.fadeInMillis
-        );
-      }
-    }
-
-    if (preset.region && preset.preset) {
-      // Take away intensity for preset fading. Without times of its own, the preset plays
-      // as long as the scene, its fades outside the clip included.
-      const presetTimes = getPresetTimes(preset.preset, preset.region, preset.scene);
-      const presetStartMillis = presetTimes.startMillis;
-      const presetEndMillis = presetTimes.endMillis;
-
-      if (timeMillis > presetEndMillis - preset.preset.fadeOutMillis && timeMillis < presetEndMillis) {
-        // Preset fades out
-        intensityPercentagePreset = applyTransitionCurve(
-          preset.preset.fadeOutCurve,
-          (presetEndMillis - timeMillis) / preset.preset.fadeOutMillis
-        );
-      } else if (timeMillis < presetStartMillis + preset.preset.fadeInMillis && timeMillis > presetStartMillis) {
-        // Preset fades in
-        intensityPercentagePreset = applyTransitionCurve(
-          preset.preset.fadeInCurve,
-          (timeMillis - presetStartMillis) / preset.preset.fadeInMillis
-        );
-      }
-    }
-
-    return intensityPercentageScene * intensityPercentagePreset;
-  }
-
-  private getChannelValue(values: FixtureChannelValue[], channelName: string, profileUuid: string): FixtureChannelValue {
-    return values.find((value) => value.channelName === channelName && value.profileUuid === profileUuid);
-  }
-
-  // how bright the dimmer of a fixture (its own or its virtual one) lights with the passed
-  // values, or undefined for a fixture without one (e.g. a pixel of a bar with a master dimmer)
-  private getDimmerBrightness(cachedFixture: CachedFixture, values: FixtureChannelValue[]): number {
-    for (const channel of cachedFixture.channels) {
-      if (channel.capabilities.some((capability) => capability.capability.type === FixtureCapabilityType.Intensity)) {
-        const value = this.getChannelValue(values, channel.name, cachedFixture.profile.uuid);
-        return value ? this.fixtureService.getDimmerBrightnessOfValue(channel, value.value) : 0;
-      }
-    }
-
-    return undefined;
-  }
-
-  // how bright a preset lets the dimmer of a fixture light: the dimmer it sets (a curve on the
-  // dimmer counts as lighting it), or the one below, if the preset leaves the dimmer alone
-  private getPresetDimmerBrightness(state: PresetStepState, cachedFixture: CachedFixture, preset: Preset, brightnessBelow: number): number {
-    let brightness: number;
-
-    for (const capabilityValue of state.fixtureCapabilityValues) {
-      if (
-        capabilityValue.type === FixtureCapabilityType.Intensity &&
-        capabilityValue.valuePercentage >= 0 &&
-        (!capabilityValue.profileUuid || capabilityValue.profileUuid === cachedFixture.profile.uuid)
-      ) {
-        // a later value overwrites an earlier one, like when they are mixed
-        brightness = capabilityValue.valuePercentage;
-      }
-    }
-
-    if (brightness !== undefined) {
-      return brightness;
-    }
-
-    for (const effect of preset.effects) {
-      if (
-        effect instanceof EffectCurve &&
-        effect.visible &&
-        state.getEffectAmount(effect.uuid) > 0 &&
-        effect.capabilities.some((capability) => capability.type === FixtureCapabilityType.Intensity)
-      ) {
-        return 1;
-      }
-    }
-
-    return brightnessBelow;
-  }
-
-  // A color of a fading preset on a fixture with a dimmer (its own or a virtual one) doesn't fade
-  // on its own: the dimmer carries the fade, or the fixture would get darker twice. The color
-  // blends with the one below instead, each of them weighted by how bright it lights, so the
-  // light is always the blend of the light below and the light of the preset. A color coming up
-  // on a dark fixture is there at once while the dimmer fades it in, and one going dark keeps its
-  // color. A fixture without a dimmer fades its colors, they are all there is to fade.
-  // This follows the same rules as mixColorValue() in Rocket Show.
-  private mixColorValue(
-    values: FixtureChannelValue[],
-    channelValue: FixtureChannelValue,
-    intensityPercentage: number,
-    brightnessBelow: number,
-    presetBrightness: number
-  ) {
-    const weightBelow = brightnessBelow === undefined ? 0 : (1 - intensityPercentage) * brightnessBelow;
-    const weight = intensityPercentage * presetBrightness;
-
-    if (brightnessBelow === undefined || weightBelow + weight <= 0) {
-      this.mixChannelValue(values, channelValue, intensityPercentage, 0);
-      return;
-    }
-
-    if (weightBelow === 0) {
-      // nothing to blend with (e.g. the preset doesn't fade)
-      this.mixChannelValue(values, channelValue, 1);
-      return;
-    }
-
-    const below = this.getChannelValue(values, channelValue.channelName, channelValue.profileUuid);
-    const valueBelow = below ? below.value : 0;
-
-    const blendedValue = new FixtureChannelValue();
-    blendedValue.channelName = channelValue.channelName;
-    blendedValue.profileUuid = channelValue.profileUuid;
-    blendedValue.value = (valueBelow * weightBelow + channelValue.value * weight) / (weightBelow + weight);
-    this.mixChannelValue(values, blendedValue, 1);
-  }
-
-  private mixCapabilityValues(
-    state: PresetStepState,
-    cachedFixture: CachedFixture,
-    values: FixtureChannelValue[],
-    intensityPercentage: number,
-    preset: Preset,
-    context: PanTiltContext
-  ) {
-    let hasColor = false;
-
-    // how bright the fixture lights below this preset and how bright the preset lights it, to
-    // blend the colors while the preset fades (see mixColorValue)
-    const brightnessBelow = this.getDimmerBrightness(cachedFixture, values);
-    const presetBrightness =
-      brightnessBelow === undefined ? 0 : this.getPresetDimmerBrightness(state, cachedFixture, preset, brightnessBelow);
-
-    // a fixture mixing its colors with filters is given the colors the other way round (see subtractive-color)
-    const capabilityValues = getFixtureCapabilityValues(state.fixtureCapabilityValues, cachedFixture.channels);
-
-    // mix the capability values of the state the preset is in
-    for (const presetCapabilityValue of capabilityValues) {
-      for (const cachedChannel of cachedFixture.channels) {
-        if (cachedChannel.channel) {
-          if (isOverridingCapabilityType(presetCapabilityValue.type)) {
-            // played over the rest below
-            continue;
-          }
-
-          if (isPanTilt(presetCapabilityValue.type)) {
-            // a position of a moving head is played on the channel as a whole, by where the fixture is placed in its
-            // preset and on the stage (see pan-tilt)
-            const value = this.presetService.getPanTiltChannelValue(
-              presetCapabilityValue,
-              cachedChannel,
-              cachedFixture.profile.uuid,
-              preset,
-              context
-            );
-
-            if (value !== undefined) {
-              this.mixFixtureChannelValue(values, cachedFixture, cachedChannel.name, value);
-            }
-
-            continue;
-          }
-
-          if (isPositionedCapabilityType(presetCapabilityValue.type)) {
-            // a position is played on the channel as a whole, by the capability of it doing it
-            const value = this.presetService.getPositionedChannelValue(presetCapabilityValue, cachedChannel, cachedFixture.profile.uuid);
-
-            if (value !== undefined) {
-              const fixtureChannelValue = new FixtureChannelValue();
-              fixtureChannelValue.channelName = cachedChannel.name;
-              fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-              fixtureChannelValue.value = value;
-              this.mixChannelValue(values, fixtureChannelValue, 1);
-            }
-
-            continue;
-          }
-
-          for (const channelCapability of cachedChannel.capabilities) {
-            if (
-              this.fixtureService.capabilitiesMatch(
-                presetCapabilityValue.type,
-                channelCapability.capability.type,
-                presetCapabilityValue.color,
-                channelCapability.capability.color,
-                presetCapabilityValue.wheel,
-                channelCapability.wheelName,
-                presetCapabilityValue.profileUuid,
-                cachedFixture.profile.uuid
-              )
-            ) {
-              // the capabilities match -> apply the value, if possible
-              const value = this.presetService.getCapabilityChannelValue(presetCapabilityValue, cachedChannel, channelCapability, preset);
-
-              if (value !== undefined) {
-                const fixtureChannelValue = new FixtureChannelValue();
-                fixtureChannelValue.channelName = cachedChannel.name;
-                fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-                fixtureChannelValue.value = value;
-
-                if (presetCapabilityValue.type === FixtureCapabilityType.ColorIntensity) {
-                  this.mixColorValue(values, fixtureChannelValue, intensityPercentage, brightnessBelow, presetBrightness);
-                  hasColor = true;
-                } else if (presetCapabilityValue.type === FixtureCapabilityType.Intensity) {
-                  // the dimmer fades with the preset
-                  this.mixChannelValue(values, fixtureChannelValue, intensityPercentage, 0);
-                } else {
-                  this.mixChannelValue(values, fixtureChannelValue, 1);
-
-                  // check, whether we just set a color wheel value
-                  if (presetCapabilityValue.type === FixtureCapabilityType.WheelSlot && channelCapability.wheelIsColor) {
-                    hasColor = true;
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // The pulse of an iris or a frost and the shake of a gobo play over what the rest puts on the same channel,
-    // whatever order they come in
-    for (const presetCapabilityValue of capabilityValues) {
-      if (isOverridingCapabilityType(presetCapabilityValue.type)) {
-        for (const cachedChannel of cachedFixture.channels) {
-          if (cachedChannel.channel) {
-            const value = this.presetService.getPositionedChannelValue(presetCapabilityValue, cachedChannel, cachedFixture.profile.uuid);
-
-            if (value !== undefined) {
-              this.mixFixtureChannelValue(values, cachedFixture, cachedChannel.name, value);
-            }
-          }
-        }
-      }
-    }
-
-    // A fixture which lights no color of its own (with its color channels or a slot of its color wheel) shows the
-    // color on its color wheel, approximated from the colors set or from a slot of a different wheel. Only once all
-    // the values are mixed, so that the order they come in doesn't decide whether the wheel turns as well.
-    if (hasColor) {
-      return;
-    }
-
-    for (const cachedChannel of cachedFixture.channels) {
-      if (cachedChannel.colorWheel) {
-        const capability = this.presetService.getApproximatedColorWheelCapability(state.fixtureCapabilityValues, cachedChannel);
-
-        if (capability) {
-          // we found an approximated color in the available wheel channel
-          const fixtureChannelValue = new FixtureChannelValue();
-          fixtureChannelValue.channelName = cachedChannel.name;
-          fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-          fixtureChannelValue.value = capability.centerValue;
-          this.mixChannelValue(values, fixtureChannelValue, 1);
-        }
-      }
-    }
-
-    // A fixture without a color wheel either shows the color on its color presets (e.g. the color macros of a par
-    // lighting in nothing but them), approximated the same way. This follows the same rules as Rocket Show.
-    if (cachedFixture.channels.some((cachedChannel) => cachedChannel.colorWheel)) {
-      return;
-    }
-
-    for (const cachedChannel of cachedFixture.channels) {
-      if (cachedChannel.channel) {
-        const capability = this.presetService.getApproximatedColorPresetCapability(state.fixtureCapabilityValues, cachedChannel);
-
-        if (capability) {
-          const fixtureChannelValue = new FixtureChannelValue();
-          fixtureChannelValue.channelName = cachedChannel.name;
-          fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-          fixtureChannelValue.value = capability.centerValue;
-          this.mixChannelValue(values, fixtureChannelValue, 1);
-        }
-      }
-    }
-  }
-
-  // put a value on a channel of the fixture, over what is on it
-  private mixFixtureChannelValue(values: FixtureChannelValue[], cachedFixture: CachedFixture, channelName: string, value: number) {
-    const fixtureChannelValue = new FixtureChannelValue();
-    fixtureChannelValue.channelName = channelName;
-    fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-    fixtureChannelValue.value = value;
-    this.mixChannelValue(values, fixtureChannelValue, 1);
-  }
-
-  private mixChannelValues(
-    state: PresetStepState,
-    cachedFixture: CachedFixture,
-    values: FixtureChannelValue[],
-    intensityPercentage: number
-  ) {
-    // mix the channel values of the state the preset is in
-    for (const cachedChannel of cachedFixture.channels) {
-      if (cachedChannel.channel) {
-        for (const channelValue of state.fixtureChannelValues) {
-          if (cachedFixture.profile.uuid === channelValue.profileUuid && cachedChannel.name === channelValue.channelName) {
-            this.mixChannelValue(values, channelValue, intensityPercentage);
-          }
-        }
-      }
-    }
-  }
-
   // the tempo the curves synced to the beat follow. a preset can be edited without a
   // composition being open, which leaves the curves on their default tempo.
   private getBeatsPerMinute(): number {
-    return this.timelineService.selectedComposition?.beatsPerMinute ?? EffectCurve.defaultBeatsPerMinute;
+    return this.timelineService.beatsPerMinute;
   }
 
-  // a preset that is not placed in a composition has no moment it starts at: the preview
-  // clock has been running since the designer was opened, so a curve that stops after a
-  // while would always be over already. repeat its run instead, the way the grid of the
-  // effect shows it.
-  private getCurveTimeMillis(
-    curve: EffectCurve,
-    effectTimeMillis: number,
-    preset: PresetRegionScene,
-    fixtureCount: number,
-    beatsPerMinute: number
-  ): number {
-    if (preset.region) {
-      return effectTimeMillis;
-    }
-
-    const loopMillis = curve.getRunLoopMillis(fixtureCount, beatsPerMinute);
-
-    if (loopMillis === undefined) {
-      return effectTimeMillis;
-    }
-
-    return ((effectTimeMillis % loopMillis) + loopMillis) % loopMillis;
-  }
-
-  private mixEffects(
-    timeMillis: number,
-    fixtureIndex: number,
-    fixtureCount: number,
-    preset: PresetRegionScene,
-    cachedFixture: CachedFixture,
-    values: FixtureChannelValue[],
-    intensityPercentage: number,
-    state: PresetStepState,
-    context: PanTiltContext
-  ) {
-    let effectTimeMillis = timeMillis;
-
-    if (preset.region) {
-      effectTimeMillis = timeMillis - preset.region.startMillis;
-    }
-
-    for (const effect of preset.preset.effects) {
-      // the effect keeps running through the steps, they only open or close it
-      const effectAmount = state.getEffectAmount(effect.uuid);
-      const effectIntensityPercentage = intensityPercentage * effectAmount;
-
-      if (effect.visible && effectAmount > 0) {
-        if (effect instanceof EffectPanTilt) {
-          this.mixPanTiltEffect(effect, effectTimeMillis, preset, cachedFixture, values, effectIntensityPercentage, state, context);
-          continue;
-        }
-
-        // EffectCurve
-        if (effect instanceof EffectCurve) {
-          const effectCurve = effect as EffectCurve;
-          const beatsPerMinute = this.getBeatsPerMinute();
-          const curveTimeMillis = this.getCurveTimeMillis(effectCurve, effectTimeMillis, preset, fixtureCount, beatsPerMinute);
-
-          // capabilities
-          for (const capability of effectCurve.capabilities) {
-            for (const cachedChannel of cachedFixture.channels) {
-              for (const channelCapability of cachedChannel.capabilities) {
-                if (
-                  this.fixtureService.capabilitiesMatch(
-                    capability.type,
-                    channelCapability.capability.type,
-                    capability.color,
-                    channelCapability.capability.color,
-                    null,
-                    null,
-                    null,
-                    null
-                  )
-                ) {
-                  let value = effectCurve.getValueAtMillis(curveTimeMillis, fixtureIndex, fixtureCount, beatsPerMinute);
-
-                  // the curve does not apply anymore after it has finished running
-                  if (value !== undefined) {
-                    // a preset which mirrors this axis mirrors the movement of its curves as well
-                    value = preset.preset.getMirroredValuePercentage(capability.type, value);
-
-                    const fixtureChannelValue = new FixtureChannelValue();
-                    fixtureChannelValue.channelName = cachedChannel.name;
-                    fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-                    fixtureChannelValue.value = cachedChannel.maxValue * value;
-                    this.mixChannelValue(values, fixtureChannelValue, effectIntensityPercentage);
-                  }
-                }
-              }
-            }
-          }
-
-          // channels
-          for (const channelProfile of effectCurve.channels) {
-            if (channelProfile.profileUuid === cachedFixture.profile.uuid) {
-              for (const channel of channelProfile.channels) {
-                for (const cachedChannel of cachedFixture.channels) {
-                  if (cachedChannel.name === channel) {
-                    const value = effectCurve.getValueAtMillis(curveTimeMillis, fixtureIndex, fixtureCount, beatsPerMinute);
-
-                    // the curve does not apply anymore after it has finished running
-                    if (value !== undefined) {
-                      const fixtureChannelValue = new FixtureChannelValue();
-                      fixtureChannelValue.channelName = cachedChannel.name;
-                      fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-                      fixtureChannelValue.value = cachedChannel.maxValue * value;
-                      this.mixChannelValue(values, fixtureChannelValue, effectIntensityPercentage);
-                    }
-                  }
-                }
-              }
-
-              break;
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // A movement of the moving heads, around where the preset points each of them (or around the middle, if it doesn't),
-  // mirrored with the preset. This follows the same rules as Rocket Show.
-  private mixPanTiltEffect(
-    effect: EffectPanTilt,
-    effectTimeMillis: number,
-    preset: PresetRegionScene,
-    cachedFixture: CachedFixture,
-    values: FixtureChannelValue[],
-    effectIntensityPercentage: number,
-    state: PresetStepState,
-    context: PanTiltContext
-  ) {
-    const beatsPerMinute = this.getBeatsPerMinute();
-    const curveTimeMillis = this.getCurveTimeMillis(effect, effectTimeMillis, preset, context.fixtureCount, beatsPerMinute);
-    const offset = effect.getOffsetAtMillis(curveTimeMillis, context.fixtureIndex, context.fixtureCount, beatsPerMinute);
-
-    // the movement does not apply anymore after it has finished running
-    if (!offset) {
-      return;
-    }
-
-    for (const cachedChannel of cachedFixture.channels) {
-      if (!cachedChannel.channel) {
-        continue;
-      }
-
-      for (const type of [FixtureCapabilityType.Pan, FixtureCapabilityType.Tilt]) {
-        const range = getAxisRange(cachedChannel, type);
-
-        if (range === undefined) {
-          continue;
-        }
-
-        const mirror = preset.preset.mirrorsCapability(type);
-        const center =
-          getPresetPanTiltDegrees(state.fixtureCapabilityValues, type, cachedFixture.profile.uuid, range, mirror, context) ?? 0;
-        const move = type === FixtureCapabilityType.Pan ? offset.pan : offset.tilt;
-
-        const fixtureChannelValue = new FixtureChannelValue();
-        fixtureChannelValue.channelName = cachedChannel.name;
-        fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-        fixtureChannelValue.value = getAxisChannelValue(cachedChannel, range, center + (mirror ? -move : move));
-        this.mixChannelValue(values, fixtureChannelValue, effectIntensityPercentage);
-      }
-    }
-  }
-
-  // return all fixture uuids with their corresponding channel values
+  // The values of every channel of every part of the fixtures at a moment, with the passed presets playing (see
+  // getPresets), worked out by the lighting engine (see EnginePreviewService). Empty while it isn't there (being loaded,
+  // or a browser which can't run it) or can't play the project: the stage stays dark then.
   public getChannelValues(timeMillis: number, presets: PresetRegionScene[]): Map<CachedFixture, FixtureChannelValue[]> {
-    // Loop over all relevant presets and calc the property values from the presets (capabilities, channels and effects)
-    const calculatedFixtures = new Map<CachedFixture, FixtureChannelValue[]>();
+    const values = this.enginePreviewService?.getChannelValues(timeMillis, this.getEngineAudioFrames());
 
-    // the number of chase steps per preset (needed by the effects to spread themselves
-    // over all fixtures of their preset)
-    const fixtureCounts = new Map<Preset, number>();
+    // the step list still shows how far the preset being edited is
+    this.updateActiveStep(presets, timeMillis);
 
-    // the place of each fixture in the chase of each preset, worked out once per frame and
-    // preset: looking it up for each fixture took most of the time of a frame with a few
-    // dozen fixtures
-    const fixtureIndices = new Map<Preset, Map<string, number>>();
+    return values || new Map<CachedFixture, FixtureChannelValue[]>();
+  }
 
-    // which state each preset is in. The same preset can play in more than one region
-    // at a time, each of them at a different point of its sequence, so the entry of the
-    // playing preset is what this is keyed by.
-    const presetStates = new Map<PresetRegionScene, PresetStepState>();
+  // the audio the shared engine is handed: the one the effects follow, of all buses (see getAudioFrames)
+  getEngineAudioFrames(): AudioFrames {
+    if (this.audioFrames) {
+      return this.audioFrames;
+    }
 
-    // which step the preset being edited is on and how far into it, for its list to
-    // mark and fill while it runs
+    const frames = this.timelineService.playState === 'playing' ? this.timelineService.audioFramesFor([]) : undefined;
+
+    return frames || demoAudioFrames;
+  }
+
+  // which step the preset being edited is on and how far into it, for its list to mark and fill while it runs
+  private updateActiveStep(presets: PresetRegionScene[], timeMillis: number) {
     let activeStep: PresetStep;
     let activeStepProgress = 0;
 
     for (const preset of presets) {
-      if (!fixtureCounts.has(preset.preset)) {
-        fixtureCounts.set(preset.preset, this.presetService.getPresetFixtureCount(preset.preset));
-        fixtureIndices.set(preset.preset, this.presetService.getPresetFixtureIndices(preset.preset));
-      }
-
-      // a preset chasing its steps over its fixtures is at a different point of the
-      // sequence for each of them, so its state is worked out per fixture below
-      if (!this.presetStepService.stepsArePhased(preset.preset)) {
-        presetStates.set(preset, this.getPresetStepState(preset, timeMillis));
-      }
-
       if (preset.preset === this.presetService.selectedPreset && (preset.region || this.presetService.stepPreviewRunning)) {
-        const state = presetStates.get(preset) || this.getPresetStepState(preset, timeMillis);
+        const state = this.getPresetStepState(preset, timeMillis);
         activeStep = state.currentStep;
         activeStepProgress = state.currentStepProgress;
       }
@@ -783,114 +292,6 @@ export class PreviewService implements OnDestroy {
 
     this.presetService.activeStep = activeStep;
     this.presetService.activeStepProgress = activeStepProgress;
-
-    const identifyFixtureUuids = this.projectService.project.identifyFixtureUuids || [];
-    const maintenance: { action: MaintenanceAction; fixtureUuids: string[] }[] = [
-      { action: 'reset', fixtureUuids: this.projectService.project.resetFixtureUuids || [] },
-      { action: 'lamp-on', fixtureUuids: this.projectService.project.lampOnFixtureUuids || [] },
-    ];
-
-    // where the fixtures hang, to aim the moving heads at a spot
-    const placements = getStagePlacements(this.projectService.project);
-
-    for (let i = 0; i < this.fixtureService.cachedFixtures.length; i++) {
-      const cachedFixture = this.fixtureService.cachedFixtures[i];
-
-      // all values of the current fixture channels
-      let values: FixtureChannelValue[] = [];
-
-      const alreadyCalculatedFixture = this.getAlreadyCalculatedFixture(this.fixtureService.cachedFixtures, i);
-
-      if (alreadyCalculatedFixture) {
-        // only relevant for the preview --> reuse all calculated values
-        values = Object.assign([], calculatedFixtures.get(alreadyCalculatedFixture));
-      } else {
-        // apply the default values
-        for (const cachedChannel of cachedFixture.channels) {
-          if (cachedChannel.channel) {
-            if (cachedChannel.defaultValue !== undefined) {
-              const fixtureChannelValue = new FixtureChannelValue();
-              fixtureChannelValue.channelName = cachedChannel.name;
-              fixtureChannelValue.profileUuid = cachedFixture.profile.uuid;
-              fixtureChannelValue.value = cachedChannel.defaultValue;
-              this.mixChannelValue(values, fixtureChannelValue, 1);
-            }
-          }
-        }
-
-        for (const preset of presets) {
-          // search for this fixture in the preset and get it's preset-specific index (for chasing effects)
-          const fixtureIndex = fixtureIndices
-            .get(preset.preset)
-            .get(this.presetService.getPresetFixtureKey(cachedFixture.fixture.uuid, cachedFixture.pixel?.key));
-
-          if (fixtureIndex >= 0) {
-            // this fixture is also in the preset -> mix the required values (overwrite existing values,
-            // if set multiple times)
-            const intensityPercentage = this.getPresetIntensity(preset, timeMillis);
-            const state =
-              presetStates.get(preset) ||
-              this.getPresetStepState(
-                preset,
-                timeMillis - this.presetStepService.getStepsPhasingMillis(preset.preset, fixtureIndex, fixtureCounts.get(preset.preset))
-              );
-
-            const context: PanTiltContext = {
-              fixtureIndex,
-              fixtureCount: fixtureCounts.get(preset.preset),
-              placement: placements.get(cachedFixture.fixture.uuid),
-            };
-
-            this.mixCapabilityValues(state, cachedFixture, values, intensityPercentage, preset.preset, context);
-            this.mixChannelValues(state, cachedFixture, values, intensityPercentage);
-            this.mixEffects(
-              timeMillis,
-              fixtureIndex,
-              fixtureCounts.get(preset.preset),
-              preset,
-              cachedFixture,
-              values,
-              intensityPercentage,
-              state,
-              context
-            );
-          }
-        }
-      }
-
-      // a fixture being identified from the fixture pool blinks, whatever the presets light it with
-      if (identifyFixtureUuids.indexOf(cachedFixture.fixture.uuid) >= 0) {
-        values = this.getIdentifyValues(cachedFixture, values, timeMillis);
-      }
-
-      // a fixture asked to reset itself or to switch its lamp on does it, whatever the presets do with it
-      for (const entry of maintenance) {
-        if (entry.fixtureUuids.indexOf(cachedFixture.fixture.uuid) >= 0) {
-          const found = getMaintenanceCapability(cachedFixture.channels, entry.action);
-
-          if (found && found.capability.centerValue !== undefined) {
-            values = values.slice();
-            this.mixFixtureChannelValue(values, cachedFixture, found.channel.name, found.capability.centerValue);
-          }
-        }
-      }
-
-      // Store the calculated values for subsequent fixtures on the same DMX address
-      calculatedFixtures.set(cachedFixture, values);
-    }
-
-    return calculatedFixtures;
-  }
-
-  // the values of a fixture being identified: the ones the presets give it, with what identifies it on top (see
-  // identify). It keeps everything else, e.g. where it points to.
-  private getIdentifyValues(cachedFixture: CachedFixture, presetValues: FixtureChannelValue[], timeMillis: number): FixtureChannelValue[] {
-    const values = presetValues.slice();
-    const state = new PresetStepState();
-    state.fixtureCapabilityValues = getIdentifyCapabilityValues(cachedFixture, timeMillis);
-    this.mixCapabilityValues(state, cachedFixture, values, 1, new Preset(), { fixtureIndex: 0, fixtureCount: 1 });
-
-    return values;
   }
 
   public fixtureIsSelected(uuid: string, pixelKey: string, presets: PresetRegionScene[]): boolean {
@@ -931,10 +332,20 @@ export class PreviewService implements OnDestroy {
     mesh.castShadow = false;
   }
 
+  // the stage from one corner to the opposite one, in cm
+  getStageSize(): number {
+    const project = this.projectService.project;
+
+    return Math.hypot(project.stageWidthCm, project.stageHeightCm, project.stageDepthCm);
+  }
+
   public updateStage() {
     if (!this.scene) {
       return;
     }
+
+    const project = this.projectService.project;
+    this.stageFloor.set(project.stageWidthCm / 2, project.stageDepthCm / 2, project.stageFloorHeightCm);
 
     let geometry: any;
     let mesh: any;
@@ -946,8 +357,9 @@ export class PreviewService implements OnDestroy {
     }
     this.stageMeshes = [];
 
-    // Ground
-    geometry = new THREE.PlaneGeometry(5000, 5000);
+    // Ground, which goes on behind the stage however far it is looked at from (see PreviewComponent.updateZoomLimits)
+    const groundSize = Math.max(5000, this.getStageSize() * 6);
+    geometry = new THREE.PlaneGeometry(groundSize, groundSize);
     mesh = new THREE.Mesh(geometry, this.stageMaterial);
     this.prepareStageMesh(mesh);
     mesh.position.set(0, 0, 0);

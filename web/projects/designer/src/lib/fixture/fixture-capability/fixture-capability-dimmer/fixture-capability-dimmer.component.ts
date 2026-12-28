@@ -1,4 +1,5 @@
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { getFanStops } from '../../../models/fan';
 import { FixtureCapabilityType } from '../../../models/fixture-capability';
 import { PresetService } from '../../../services/preset.service';
 import { LivePreviewService } from '../../../services/live-preview.service';
@@ -48,13 +49,40 @@ export class FixtureCapabilityDimmerComponent implements OnInit {
     this.livePreviewService.previewLive();
   }
 
+  readonly types = [FixtureCapabilityType.Intensity];
+
+  // is the dimmer fanned out over the fixtures of the preset (see fan)?
+  isFanned(): boolean {
+    return !!this.presetService.getCapabilityFan(this.presetService.selectedStep, FixtureCapabilityType.Intensity);
+  }
+
+  // fan the dimmer out from none on the first fixture to what it is on the last one (all of them at full, if it's
+  // off), or bring all of them to the one in the middle again
+  toggleFan() {
+    const value = this.getValue();
+    const stops = this.isFanned() ? undefined : getFanStops('linear', 0, value > 0 ? value : 1);
+
+    this.presetService.setCapabilityFan(this.presetService.selectedStep, FixtureCapabilityType.Intensity, stops);
+    this.changeDetectorRef.detectChanges();
+    this.livePreviewService.previewLive();
+  }
+
+  // whether the step sets the dimmer: it may keep one turned off (see played-values)
+  isActive(): boolean {
+    return this.presetService.hasActiveCapabilityValue(this.presetService.selectedStep, FixtureCapabilityType.Intensity);
+  }
+
+  // turns the dimmer off, keeping its value, or on again as it was (at full, if it wasn't there yet)
   changeActive(active: boolean) {
-    if (active) {
+    const step = this.presetService.selectedStep;
+
+    if (!active) {
+      this.presetService.deactivateCapabilityValue(step, FixtureCapabilityType.Intensity);
+    } else if (!this.presetService.reactivateCapabilityValue(step, FixtureCapabilityType.Intensity)) {
       this.setValue(1);
-    } else {
-      this.presetService.deleteCapabilityValue(this.presetService.selectedStep, FixtureCapabilityType.Intensity);
-      this.changeDetectorRef.detectChanges();
     }
+
+    this.changeDetectorRef.detectChanges();
     this.livePreviewService.previewLive();
   }
 }

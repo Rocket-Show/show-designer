@@ -33,7 +33,39 @@ export class ConfigService {
   // this on a device already owns one.
   public hardwarePromo = false;
 
+  // When true, the designer offers the AI looks: the AI designs presets and scenes for the fixtures of a logged in
+  // user, through the API of the online designer (ai-looks). A Rocket Show device has no such API.
+  public aiLooks = false;
+
+  // When true, the designer offers fixture profiles the AI makes from a manual, through the API it talks to: the one of
+  // the online designer, or the backend of a Rocket Show device, which forwards them (see AiFixturesService).
+  public aiFixtures = false;
+
+  // Whose account the AI and the votes on the profiles go by: 'designer' logs the user in with the login of the
+  // designer (online), 'host' leaves it to the application around it, e.g. a Rocket Show device linked with an account
+  // in its settings, which the designer can't log in.
+  public aiAccount: 'designer' | 'host' = 'designer';
+
+  // Where engine.wasm, the lighting engine which plays the preview and the DMX output, is loaded from. It is not part of
+  // the library: the host serves it (see web/engine/build.sh), without it the preview stays dark.
+  public engineUrl = 'assets/engine/engine.wasm';
+
+  // When true, projects are opened and saved without an account as well: the host keeps the projects of a user who is
+  // not logged in (the app of the Ember stick, in the browser). The login is still asked for where an account is
+  // needed: the AI, the votes on the fixture profiles.
+  public projectsWithoutLogin = false;
+
+  // What the designer remembers in the browser of the project it had open last is kept under names with this in front
+  // of them: two hosts at one address (the online designer and the app of the Ember stick) each have their own.
+  public autoLoadKeyPrefix = '';
+
   public menuHeightChanged: Subject<void> = new Subject<void>();
 
   constructor() {}
+
+  // Can the user have an account to vote on the profiles and to offer one to the library with: online with the login of
+  // the designer, or on a host which links itself with one
+  hasAccount(): boolean {
+    return this.loginAvailable || this.aiAccount === 'host';
+  }
 }

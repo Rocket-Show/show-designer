@@ -41,6 +41,28 @@ describe('UndoService', () => {
     expect(service).toBeTruthy();
   });
 
+  it('tells when another project has been opened and when its state has changed, also by an undo', () => {
+    const states: number[] = [];
+    let opened = 0;
+    service.projectOpened.subscribe(() => opened++);
+    service.stateChanged.subscribe((state) => states.push(JSON.parse(state).stageWidthCm));
+
+    projectService.project.stageWidthCm = 800;
+    service.captureChanges();
+    service.captureChanges();
+    service.undo();
+    expect(states).toEqual([800, 600]);
+    expect(JSON.parse(service.state).stageWidthCm).toBe(600);
+    expect(opened).toBe(0);
+
+    projectService.project = new Project({ stageWidthCm: 1000 });
+    projectService.projectChanged.next();
+    expect(opened).toBe(1);
+    expect(service.state).toBeUndefined();
+    service.captureChanges();
+    expect(states).toEqual([800, 600, 1000]);
+  });
+
   it('has nothing to undo before something has been changed', () => {
     service.captureChanges();
 
@@ -105,6 +127,26 @@ describe('UndoService', () => {
 
     expect(projectService.project.stageWidthCm).toBe(600);
     expect(projectService.project.selectedPresetUuid).toBe('a-preset');
+  });
+
+  it('keeps what only travels to the live preview through an undo, which a project read anew starts without', () => {
+    projectService.project.stageWidthCm = 800;
+    service.captureChanges();
+    projectService.project.dmxOverrides = [{ universeUuid: 'front', dmxChannel: 0, value: 200 }];
+    projectService.project.previewHolds = [{ positionMillis: 3000, heldMillis: 1200 }];
+    projectService.project.previewHolding = true;
+    projectService.project.stepPreviewRunning = true;
+    service.captureChanges();
+
+    expect(service.canUndo).toBe(true);
+    service.undo();
+
+    const project = projectService.project;
+    expect(project.stageWidthCm).toBe(600);
+    expect(project.dmxOverrides).toEqual([{ universeUuid: 'front', dmxChannel: 0, value: 200 }]);
+    expect(project.previewHolds).toEqual([{ positionMillis: 3000, heldMillis: 1200 }]);
+    expect(project.previewHolding).toBe(true);
+    expect(project.stepPreviewRunning).toBe(true);
   });
 
   it('drops the redo steps as soon as something else is changed', () => {

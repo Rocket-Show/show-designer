@@ -93,6 +93,15 @@
     margin-left: auto;
   }
 
+  // ---- Dividers ----------------------------------------------------------
+
+  // a hairline between groups of controls, with room on both sides of it
+  hr {
+    margin: $sd-space-3 0;
+    border: 0;
+    border-top: 1px solid $sd-border;
+  }
+
   // ---- Buttons -----------------------------------------------------------
 
   .btn {
@@ -738,6 +747,52 @@
   }
 }
 
+// The DMX channels are docked at the bottom of the window, over the lower part of the designer, and leave the rest
+// as it is: the preview above them shows what their faders do. Only the dialog itself takes the pointer.
+.modal:has(.modal-dmx) {
+  pointer-events: none;
+}
+
+.modal-dmx {
+  position: fixed !important;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-width: unset !important;
+  margin: 0 !important;
+  pointer-events: auto;
+  // the dialog slides in from below, not from above
+  transform: none !important;
+
+  .modal-content {
+    max-height: 50vh;
+    border-right: none;
+    border-bottom: none;
+    border-left: none;
+    border-radius: $sd-radius-lg $sd-radius-lg 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  }
+
+  .modal-content > * {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .modal-header,
+  .modal-footer {
+    padding-top: $sd-space-2;
+    padding-bottom: $sd-space-2;
+  }
+
+  .modal-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    min-height: 0;
+  }
+}
+
 // The fixture pool is the one dialog which paints a lot at once: the channel map, the
 // fixture tree and the list of profiles. A highlight which fades in is a colour
 // transition, so it repaints everything under it on every frame the fade runs, and with
@@ -951,6 +1006,100 @@ $sd-rail-icons-height: 1px + $sd-space-1 + 5 * $sd-rail-icon-size + 4 * $sd-rail
   color: $sd-text;
 }
 
+// The popovers of the fixture library are opened with a click and hold what they explain or list, with links and
+// buttons: they take the clicks, and are wider than the ones explaining an icon. They open in the fixture pool, a modal,
+// so they stand in front of the modals.
+.popover.fixture-library-popover {
+  z-index: 10002;
+  pointer-events: auto;
+  max-width: 26rem;
+  font-size: 0.8125rem;
+
+  // The versions load after the popover opened, below its button: a long list scrolls in it instead of growing past
+  // the window, where it was moved to when it didn't fit
+  .popover-body {
+    max-height: 50vh;
+    overflow-y: auto;
+  }
+}
+
+// What the channels of the fixture edited do, on its block in the DMX map of the fixture pool: an icon each, or a dot
+// in the colour of a colour channel. The map builds them itself (see FixturePoolComponent.showChannelFunctions).
+.dmx-function {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 0.8125rem;
+  line-height: 1;
+}
+
+.dmx-function-fine {
+  opacity: 0.55;
+  font-size: 0.6875rem;
+}
+
+.dmx-function-color {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+// "Add missing profile": the ways to add a profile the library doesn't have, one below the other with a line on what
+// each does, the AI first
+.popover.add-profile-popover {
+  width: 22rem;
+
+  .popover-body {
+    padding: $sd-space-2;
+  }
+}
+
+.add-profile-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: $sd-space-2;
+  width: 100%;
+  padding: $sd-space-2;
+  border: 1px solid transparent;
+  text-align: left;
+  white-space: normal;
+  font-weight: 500;
+
+  & + & {
+    margin-top: $sd-space-2;
+  }
+
+  // the other ways stand out from the popover as buttons as well
+  &.btn-secondary {
+    background-color: $sd-surface-2;
+    border-color: $sd-border-strong;
+    color: $sd-text;
+
+    &:hover {
+      background-color: $sd-surface-4;
+    }
+  }
+
+  // the same width for every icon, so the texts start on one line
+  .fa {
+    flex: 0 0 1.25em;
+    width: 1.25em;
+    margin-top: 0.1875rem;
+    text-align: center;
+  }
+
+  small {
+    display: block;
+    margin-top: 0.125rem;
+    font-weight: 400;
+    opacity: 0.8;
+  }
+}
+
 .popover-header {
   background-color: $sd-surface-4;
   border-bottom-color: $sd-border-strong;
@@ -1120,6 +1269,78 @@ $sd-rail-icons-height: 1px + $sd-space-1 + 5 * $sd-rail-icon-size + 4 * $sd-rail
   // (the tab rail of the preset editor, the folded timeline, the fold strips).
   .designer-rows {
     flex-direction: column;
+  }
+
+  // the rows beside the panel of the AI looks, which takes room from them while it is open
+  .designer-main > .designer-rows {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .designer-ai-panel {
+    flex: 0 0 380px;
+    width: 380px;
+    min-height: 0;
+    padding: $sd-space-3 $sd-space-3 $sd-space-3 0;
+  }
+
+  // in a narrow window and on a phone, the panel lies over the designer
+  @media (max-width: 1100px) {
+    .designer-ai-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 1040;
+      width: min(100%, 420px);
+      padding: $sd-space-2;
+      background-color: $sd-bg;
+      box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+    }
+  }
+
+  // the button opening the AI looks stands out in the menu bar, and shows while the panel is open
+  .ai-start-button {
+    border-radius: 999px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .ai-start-button-open {
+    box-shadow: 0 0 0 3px rgba($sd-primary, 0.35);
+  }
+
+  // the tip about the AI looks, pointing at their button
+  .ai-start {
+    position: relative;
+  }
+
+  .ai-tip {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 1030;
+    width: 300px;
+    padding: $sd-space-3;
+    border: 1px solid $sd-primary;
+    border-radius: $sd-radius-sm;
+    background-color: $sd-surface-2;
+    color: $sd-text;
+    white-space: normal;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  .ai-tip::before {
+    content: '';
+    position: absolute;
+    top: -7px;
+    right: 40px;
+    width: 12px;
+    height: 12px;
+    transform: rotate(45deg);
+    border-left: 1px solid $sd-primary;
+    border-top: 1px solid $sd-primary;
+    background-color: $sd-surface-2;
   }
 
   .designer-rows > .split-vertical {
@@ -1642,4 +1863,11 @@ $sd-rail-icons-height: 1px + $sd-space-1 + 5 * $sd-rail-icon-size + 4 * $sd-rail
   .step-marker-transition[data-step-selected='true'] {
     background: linear-gradient(to right, rgba(253, 126, 20, 0.45), rgba(253, 126, 20, 0));
   }
+}
+
+// While the designer is open, two fingers on the touchpad don't go back a page: the 3D stage is zoomed and the timeline
+// is scrolled with them, and a swipe too far left the designer.
+html.designer-open,
+html.designer-open body {
+  overscroll-behavior-x: none;
 }

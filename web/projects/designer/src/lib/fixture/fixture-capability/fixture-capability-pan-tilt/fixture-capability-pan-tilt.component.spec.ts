@@ -101,10 +101,25 @@ describe('FixtureCapabilityPanTiltComponent', () => {
     expect(value(tilt).valueDegrees).toBe(0);
     expect(element.querySelector('.pan-tilt-point')).not.toBeNull();
 
+    // off, the position is kept and shown, but not played
+    component.setDegrees(pan, 40);
     component.changeActive(false);
-    expect(value(pan)).toBeUndefined();
-    expect(value(tilt)).toBeUndefined();
+    await update();
+    expect(component.isActive()).toBe(false);
+    expect([value(pan).deactivated, value(tilt).deactivated]).toEqual([true, true]);
+    expect(element.querySelector('.pan-tilt-point')).not.toBeNull();
     expect(previewLive).toHaveBeenCalled();
+
+    // on again as it was
+    component.changeActive(true);
+    expect(component.isActive()).toBe(true);
+    expect(value(pan).valueDegrees).toBe(40);
+    expect([value(pan).deactivated, value(tilt).deactivated]).toEqual([undefined, undefined]);
+
+    // a change on one axis switches on the whole position
+    component.changeActive(false);
+    component.setDegrees(pan, 20);
+    expect([value(pan).deactivated, value(tilt).deactivated]).toEqual([undefined, undefined]);
   });
 
   it('points the heads at the degrees typed in, as far as they reach', async () => {
@@ -291,5 +306,21 @@ describe('FixtureCapabilityPanTiltComponent', () => {
     expect(component.getMirrorTilt()).toBe(false);
     expect(component.isActive()).toBe(false);
     expect(component.getDegrees(pan)).toBeUndefined();
+  });
+
+  it('fans the heads out from the middle to both ends, or from the first to the last one', async () => {
+    const linear = element.querySelector('button[name="fanShapePan-linear"]') as HTMLButtonElement;
+    expect(linear.classList).toContain('active');
+
+    (element.querySelector('button[name="fanShapePan-center"]') as HTMLButtonElement).click();
+    await update();
+
+    // a fan around the middle, from the middle out to both ends
+    expect(value(FixtureCapabilityType.Pan).fanShape).toBe('center');
+    expect(value(FixtureCapabilityType.Pan).valueDegrees).toBe(0);
+    expect(component.getFanShape(FixtureCapabilityType.Tilt)).toBe('linear');
+
+    component.setFanShape(FixtureCapabilityType.Pan, 'linear');
+    expect(value(FixtureCapabilityType.Pan).fanShape).toBeUndefined();
   });
 });

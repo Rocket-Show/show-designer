@@ -9,14 +9,13 @@ import {
   getAimDegrees,
   getAxisRange,
   getPanTiltChannelValue,
-  getPanTiltDegrees,
-  getPresetPanTiltDegrees,
   getRotationMatrix,
   getSpreadDegrees,
   getStagePlacements,
   hasAim,
   hasPanTiltValue,
   isPanTilt,
+  isPanTiltTransition,
 } from './pan-tilt';
 import { PresetFixture } from './preset-fixture';
 
@@ -39,6 +38,69 @@ function value(type: string, data: any): FixtureCapabilityValue {
 
 describe('pan-tilt', () => {
   const wide = channelOf({ capability: { type: 'Pan', angleStart: '0deg', angleEnd: '630deg' } });
+
+  // a value travelling from the one of the step before, like a preset shows it between two of its steps
+  function travelling(from: FixtureCapabilityValue, to: FixtureCapabilityValue, position: number): FixtureCapabilityValue {
+    const between = new FixtureCapabilityValue(to);
+    between.transitionFrom = from;
+    between.transitionPosition = position;
+    return between;
+  }
+
+  // where a value points a fixture, in degrees from the middle of its range, read from the channel turning it over the
+  // passed range; undefined where the value doesn't say where to
+  function degreesOf(pointing: FixtureCapabilityValue, range: number, mirror: boolean, context: any): number {
+    const channel = channelOf({ capability: { type: pointing.type, angleStart: '0deg', angleEnd: range + 'deg' } });
+    const channelValue = getPanTiltChannelValue(pointing, channel, mirror, context);
+    return channelValue === undefined ? undefined : (channelValue / channel.maxValue - 0.5) * range;
+  }
+
+  it('should aim at a spot only where it knows where the fixture hangs, whatever the mirror says', () => {
+    const aimed = value('Pan', { aimX: 400, aimY: 0, aimZ: 0, spreadDegrees: 20 });
+    const placement = { position: [0, 405.4, 0], rotation: [0, 0, 0] };
+
+    expect(degreesOf(aimed, 540, true, { fixtureIndex: 0, fixtureCount: 2 })).toBeUndefined();
+    expect(degreesOf(aimed, 540, true, { fixtureIndex: 1, fixtureCount: 2, placement })).toBeCloseTo(-80, 6);
+    expect(getPanTiltChannelValue(aimed, wide, false, undefined)).toBeUndefined();
+  });
+
+  it('should open the fan for each fixture on its own between two steps', () => {
+    const ahead = value('Pan', { valueDegrees: 0 });
+    const fanned = value('Pan', { valueDegrees: 20, spreadDegrees: 120 });
+    const first = { fixtureIndex: 0, fixtureCount: 3 };
+    const middle = { fixtureIndex: 1, fixtureCount: 3 };
+    const last = { fixtureIndex: 2, fixtureCount: 3 };
+
+    // halfway: the heads point halfway to the middle of the fan, the first and the last one halfway out to its sides
+    expect(degreesOf(travelling(ahead, fanned, 0.5), 540, false, first)).toBeCloseTo(-20, 6);
+    expect(degreesOf(travelling(ahead, fanned, 0.5), 540, false, middle)).toBeCloseTo(10, 6);
+    expect(degreesOf(travelling(ahead, fanned, 0.5), 540, false, last)).toBeCloseTo(40, 6);
+
+    // from where they start to where they end up, mirrored with the preset
+    expect(degreesOf(travelling(ahead, fanned, 0), 540, false, last)).toBeCloseTo(0, 6);
+    expect(degreesOf(travelling(ahead, fanned, 1), 540, false, last)).toBeCloseTo(80, 6);
+    expect(degreesOf(travelling(ahead, fanned, 0.25), 540, true, last)).toBeCloseTo(-20, 6);
+
+    // the channel follows the head, a percentage of the range included
+    const fromPercentage = travelling(value('Pan', { valuePercentage: 0.5 }), fanned, 0.5);
+    expect(getPanTiltChannelValue(fromPercentage, wide, false, last)).toBeCloseTo(255 * (0.5 + 40 / 630), 9);
+  });
+
+  it('should turn the fixtures from a spot to a position, or to whatever can tell where to point', () => {
+    const hanging = { position: [0, 405.4, 0], rotation: [0, 0, 0] };
+    const spot = value('Tilt', { aimX: 0, aimY: 0, aimZ: 400 });
+    const down = value('Tilt', { valueDegrees: 0 });
+    const placed = { fixtureIndex: 0, fixtureCount: 1, placement: hanging };
+
+    // from 45° up to the front down to straight down
+    expect(degreesOf(travelling(spot, down, 0.5), 270, false, placed)).toBeCloseTo(-22.5, 6);
+
+    // without knowing where the fixture hangs, it turns to the position as soon as the transition starts
+    expect(degreesOf(travelling(spot, down, 0), 270, false, undefined)).toBeUndefined();
+    expect(degreesOf(travelling(spot, down, 0.01), 270, false, undefined)).toBeCloseTo(0, 6);
+    expect(degreesOf(travelling(down, spot, 0), 270, false, undefined)).toBeCloseTo(0, 6);
+    expect(degreesOf(travelling(down, spot, 0.5), 270, false, undefined)).toBeUndefined();
+  });
   const reversed = channelOf({ capability: { type: 'Tilt', angleStart: '90deg', angleEnd: '-90deg' } });
   const unknown = channelOf({ capability: { type: 'Pan' } });
   const dimmer = channelOf({ capability: { type: 'Intensity' } });
@@ -79,12 +141,6 @@ describe('pan-tilt', () => {
     expect(getPanTiltChannelValue(value('Pan', { valueDegrees: 90 }), wide, true, undefined)).toBeCloseTo(255 * (0.5 - 90 / 630), 9);
     expect(getPanTiltChannelValue(value('Pan', { valueDegrees: 90 }), dimmer, false, undefined)).toBeUndefined();
     expect(getPanTiltChannelValue(value('Pan', {}), wide, false, undefined)).toBeUndefined();
-  });
-
-  it('should play a percentage like it always was', () => {
-    expect(getPanTiltChannelValue(value('Pan', { valuePercentage: 0.3 }), wide, false, undefined)).toBeCloseTo(76.5, 9);
-    expect(getPanTiltChannelValue(value('Pan', { valuePercentage: 0.3 }), wide, true, undefined)).toBeCloseTo(178.5, 9);
-    expect(getPanTiltDegrees(value('Pan', { valuePercentage: 0.75 }), 540, false, undefined)).toBe(135);
   });
 
   it('should fan the fixtures of a preset out from the first to the last', () => {
@@ -169,27 +225,17 @@ describe('pan-tilt', () => {
     expect(getAimDegrees({ position: [0, 0, 0], rotation: [180, 0, 0] }, [0, 405.4, 0]).tilt).toBeCloseTo(0, 9);
   });
 
-  it('should aim at a spot only where it knows where the fixture hangs, whatever the mirror says', () => {
-    const aimed = value('Pan', { aimX: 400, aimY: 0, aimZ: 0, spreadDegrees: 20 });
-    const placement = { position: [0, 405.4, 0], rotation: [0, 0, 0] };
+  it('should tell which values travel for each fixture on its own', () => {
+    const percentage = value('Pan', { valuePercentage: 0.3 });
 
-    expect(getPanTiltDegrees(aimed, 540, true, { fixtureIndex: 0, fixtureCount: 2 })).toBeUndefined();
-    expect(getPanTiltDegrees(aimed, 540, true, { fixtureIndex: 1, fixtureCount: 2, placement })).toBeCloseTo(-80, 9);
-    expect(getPanTiltChannelValue(aimed, wide, false, undefined)).toBeUndefined();
-  });
-
-  it('should find where the values of a preset point a fixture, the last one winning', () => {
-    const values = [
-      value('Pan', { valueDegrees: 10 }),
-      value('Pan', { valueDegrees: 20, profileUuid: 'other' }),
-      value('Pan', { valueDegrees: 30, profileUuid: 'profile' }),
-      value('Pan', {}),
-      value('Tilt', { valueDegrees: 40 }),
-    ];
-
-    expect(getPresetPanTiltDegrees(values, FixtureCapabilityType.Pan, 'profile', 540, false, undefined)).toBe(30);
-    expect(getPresetPanTiltDegrees(values, FixtureCapabilityType.Pan, 'profile', 540, true, undefined)).toBe(-30);
-    expect(getPresetPanTiltDegrees(values, FixtureCapabilityType.Tilt, 'profile', 270, false, undefined)).toBe(40);
-    expect(getPresetPanTiltDegrees([], FixtureCapabilityType.Tilt, 'profile', 270, false, undefined)).toBeUndefined();
+    // two percentages of the range alone travel like any other percentage
+    expect(isPanTiltTransition(percentage, value('Pan', { valuePercentage: 0.6 }))).toBe(false);
+    // degrees, a fan and a spot travel for each fixture
+    expect(isPanTiltTransition(percentage, value('Pan', { valueDegrees: 10 }))).toBe(true);
+    expect(isPanTiltTransition(percentage, value('Pan', { valuePercentage: 0.3, spreadDegrees: 40 }))).toBe(true);
+    expect(isPanTiltTransition(value('Tilt', { aimX: 0, aimY: 0, aimZ: 0 }), value('Tilt', { valueDegrees: 0 }))).toBe(true);
+    // a value saying nothing is taken as soon as the transition starts, and a dimmer isn't a position at all
+    expect(isPanTiltTransition(value('Pan', {}), value('Pan', { valueDegrees: 10 }))).toBe(false);
+    expect(isPanTiltTransition(value('Intensity', { valuePercentage: 0 }), value('Intensity', { valuePercentage: 1 }))).toBe(false);
   });
 });

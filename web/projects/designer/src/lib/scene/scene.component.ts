@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 import { BsModalService } from 'ngx-bootstrap/modal';
 import { Subscription } from 'rxjs';
@@ -49,7 +49,8 @@ export class SceneComponent implements OnInit, OnDestroy {
     private translateService: TranslateService,
     private modalService: BsModalService,
     private livePreviewService: LivePreviewService,
-    public introService: IntroService
+    public introService: IntroService,
+    private elementRef: ElementRef<HTMLElement>
   ) {}
 
   ngOnInit() {
@@ -60,6 +61,7 @@ export class SceneComponent implements OnInit, OnDestroy {
       this.sceneService.scenesChanged.subscribe(() => this.buildTree()),
       this.presetService.presetsChanged.subscribe(() => this.buildTree()),
       this.sceneService.sceneSelected.subscribe(() => this.updateSelection()),
+      this.sceneService.sceneStepped.subscribe(() => this.onSceneStepped()),
       // a preset picked in the preset list has to take the mark off the tree
       this.presetService.previewSelectionChanged.subscribe(() => this.updateSelection()),
       // the color picker of the fixtures changes what the presets and their scenes are
@@ -310,6 +312,17 @@ export class SceneComponent implements OnInit, OnDestroy {
     this.targetFolder = node.sceneFolder;
     this.targetScene = node.scene;
     this.targetPreset = node.preset;
+  }
+
+  // the scene next to the one played has been picked with the keyboard: it is what the trash button acts on now, like
+  // one which was clicked, and the list shows it
+  private onSceneStepped() {
+    this.targetFolder = undefined;
+    this.targetScene = this.sceneService.selectedScenes[0];
+    this.targetPreset = undefined;
+    this.updateSelection();
+
+    setTimeout(() => this.elementRef.nativeElement.querySelector('.tree-node.selected')?.scrollIntoView({ block: 'nearest' }));
   }
 
   private updateFocusedNode() {

@@ -1,6 +1,7 @@
 import { Component, HostListener, OnInit } from '@angular/core';
-import { BsModalRef } from 'ngx-bootstrap/modal';
+import { BsModalRef, BsModalService } from 'ngx-bootstrap/modal';
 import { Subject } from 'rxjs';
+import { UserPasswordResetComponent } from '../user-password-reset/user-password-reset.component';
 import { UserService } from '../../services/user.service';
 
 @Component({
@@ -19,12 +20,22 @@ export class UserLoginComponent implements OnInit {
   // emits, when logged in
   subject: Subject<void>;
 
-  constructor(private bsModalRef: BsModalRef, private userService: UserService) {}
+  constructor(private bsModalRef: BsModalRef, private modalService: BsModalService, private userService: UserService) {}
 
   ngOnInit() {}
 
   cancel() {
     this.bsModalRef.hide();
+  }
+
+  // a link to set a new password, to the address typed so far
+  forgotPassword() {
+    this.bsModalRef.hide();
+    this.modalService.show(UserPasswordResetComponent, {
+      keyboard: true,
+      ignoreBackdropClick: false,
+      initialState: { mode: 'request', email: this.email, subject: this.subject },
+    });
   }
 
   login() {

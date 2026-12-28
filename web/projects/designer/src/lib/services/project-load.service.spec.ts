@@ -13,6 +13,7 @@ import { Router } from '@angular/router';
 import { Project } from '../models/project';
 import { ConfigService } from './config.service';
 import { EffectService } from './effect.service';
+import { FixtureLibraryService } from './fixture-library.service';
 import { SceneService } from './scene.service';
 import { FixtureService } from './fixture.service';
 import { PresetService } from './preset.service';
@@ -86,7 +87,7 @@ describe('ProjectLoadService migrating the curves of a project to version 8', ()
     service.import(JSON.stringify(project));
 
     const effects = projectService.project.presets[0].effects as EffectCurve[];
-    expect(projectService.project.version).toBe(10);
+    expect(projectService.project.version).toBe(projectService.currentProjectVersion);
     expect(effects.map((effect) => effect.amplitude)).toEqual([0.5, 0.4, 1]);
   });
 
@@ -156,7 +157,7 @@ describe('ProjectLoadService migrating the pixel keys of a project to version 9'
 
     const project = projectService.project;
     const preset = project.presets[0];
-    expect(project.version).toBe(10);
+    expect(project.version).toBe(projectService.currentProjectVersion);
     expect(project.presetFixtures.map((fixture) => fixture.pixelKey)).toEqual([undefined, '1', '12', '(2, 1)', '(1, 2)']);
     expect(preset.fixtures.map((fixture) => fixture.pixelKey)).toEqual([undefined, '12', '(1, 2)']);
     expect(preset.steps[0].fixtureChannelValues.map((value) => value.channelName)).toEqual(['Red 12', 'Red 1']);
@@ -229,7 +230,7 @@ describe('ProjectLoadService migrating the timeline of a project to version 10',
     service.import(JSON.stringify(projectWithComposition(9)));
 
     const composition = projectService.project.compositions[0];
-    expect(projectService.project.version).toBe(10);
+    expect(projectService.project.version).toBe(projectService.currentProjectVersion);
     expect(composition.tracks.map((track) => track.name)).toEqual(['Chorus', 'Background']);
     expect(composition.scenePlaybackRegions.map((region) => region.trackUuid)).toEqual([
       composition.tracks[1].uuid,
@@ -370,6 +371,23 @@ describe('ProjectLoadService migrating a project of version 1', () => {
     service.import(JSON.stringify(projectWithSelectedPreset()));
     expect(warning).not.toHaveBeenCalled();
   });
+
+  it('takes a project of version 10 to version 11 without saying so: it plays as it did', () => {
+    service.import(JSON.stringify({ ...projectWithSelectedPreset(), version: 10 }));
+
+    expect(projectService.project.version).toBe(11);
+    expect(warning).not.toHaveBeenCalled();
+    // the dimmers of its fixtures lighting in colors stay off, like they were played then
+    expect(projectService.project.colorDimmersAtFull).toBe(false);
+  });
+
+  it('keeps the dimmers of the fixtures lighting in colors of a current project as they are', () => {
+    service.import(JSON.stringify({ ...projectWithSelectedPreset(), version: 11 }));
+    expect(projectService.project.colorDimmersAtFull).toBe(true);
+
+    service.import(JSON.stringify({ ...projectWithSelectedPreset(), version: 11, colorDimmersAtFull: false }));
+    expect(projectService.project.colorDimmersAtFull).toBe(false);
+  });
 });
 
 // The migrations to the versions 4, 5 and 6 are about how the designer shows a project (the solo
@@ -486,7 +504,20 @@ describe('ProjectLoadService opening projects', () => {
 
     expect(projectService.project).toBe(saved);
     expect(presetService.selectedPreset.uuid).toBe('preset-1');
-    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: 7, token: 'token' } }));
+    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: 7, token: 'token', reset: null } }));
+  });
+
+  it('looks the versions of its profiles up in the library, when it is opened from the server or imported', () => {
+    const checkVersions = spyOn(TestBed.inject(FixtureLibraryService), 'checkVersions');
+    const saved = new Project({ ...projectWithSelectedPreset(), id: 7 });
+    spyOn(projectService, 'getProject').and.returnValue(of(saved));
+
+    service.load(7, 'Imported').subscribe();
+    expect(checkVersions).toHaveBeenCalledWith(saved.fixtureProfiles);
+
+    service.import(JSON.stringify(projectWithSelectedPreset()));
+    expect(checkVersions).toHaveBeenCalledWith(projectService.project.fixtureProfiles);
+    expect(checkVersions).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a project of a newer designer', () => {
@@ -509,12 +540,31 @@ describe('ProjectLoadService opening projects', () => {
     // the server gives it a token of its own once it is saved
     expect(projectService.project.shareToken).toBeUndefined();
     // a reload opens a new project from the template again, not the template itself
-    expect(navigate.calls.mostRecent().args[1].queryParams).toEqual({ id: '', token: '' });
+    expect(navigate.calls.mostRecent().args[1].queryParams).toEqual({ id: '', token: '', reset: null });
+  });
+
+  it('starts a new show from a template of an older version, with the dimmers of the fixtures lighting in colors at full', () => {
+    spyOn(projectService, 'getProject').and.returnValue(of(new Project({ ...projectWithSelectedPreset(), id: 1, version: 10 })));
+
+    service.template();
+
+    expect(projectService.project.version).toBe(11);
+    expect(projectService.project.colorDimmersAtFull).toBe(true);
+  });
+
+  it('keeps the dimmers of a show of an older version off when it is opened', () => {
+    spyOn(projectService, 'getProject').and.returnValue(of(new Project({ ...projectWithSelectedPreset(), id: 7, version: 10 })));
+
+    service.load(7, 'Imported').subscribe();
+
+    expect(projectService.project.colorDimmersAtFull).toBe(false);
   });
 
   it('starts a new project with a preset played by a scene', () => {
     service.new();
     const project = projectService.project;
+
+    expect(project.colorDimmersAtFull).toBe(true);
 
     expect(project.version).toBe(projectService.currentProjectVersion);
     expect(project.uuid).toBeTruthy();
@@ -523,7 +573,7 @@ describe('ProjectLoadService opening projects', () => {
     expect(project.scenes[0].presetUuids).toEqual([project.presets[0].uuid]);
     expect(presetService.selectedPreset).toBe(project.presets[0]);
     expect(TestBed.inject(SceneService).selectedScenes).toEqual([project.scenes[0]]);
-    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: '', token: '' } }));
+    expect(navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { id: '', token: '', reset: null } }));
   });
 
   it('imports a project as a new one', () => {
@@ -531,6 +581,16 @@ describe('ProjectLoadService opening projects', () => {
 
     expect(projectService.project.id).toBeUndefined();
     expect(projectService.project.name).toBe('Imported');
+    // the address no longer names the project which was open before
+    expect(navigate.calls.mostRecent().args[1].queryParams).toEqual({ id: '', token: '', reset: null });
+  });
+
+  it('goes on with the changes of a project the browser kept, under the address of the project', () => {
+    service.openDraft(new Project({ ...projectWithSelectedPreset(), id: 5, shareToken: 'token' }));
+
+    expect(projectService.project.id).toBe(5);
+    expect(presetService.selectedPreset.uuid).toBe('preset-1');
+    expect(navigate.calls.mostRecent().args[1].queryParams).toEqual({ id: 5, token: 'token', reset: null });
   });
 
   it('puts the fixtures without a universe into the first one', () => {

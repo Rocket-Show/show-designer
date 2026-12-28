@@ -28,6 +28,18 @@ module.exports = function (config) {
         global: { statements: 97, branches: 94, functions: 97, lines: 97 },
       },
     },
+    // engine.wasm of the shared lighting engine, if it has been built (engine/build.sh): it is not in git, and the specs
+    // which need it are skipped without it
+    files: [
+      {
+        pattern: require('path').join(__dirname, '../../engine/engine.wasm'),
+        included: false,
+        served: true,
+        watched: false,
+        nocache: true,
+      },
+    ],
+    proxies: { '/assets/engine/': '/absolute' + require('path').join(__dirname, '../../engine') + '/' },
     reporters: ['progress', 'kjhtml'],
     port: 9876,
     colors: true,
@@ -35,12 +47,15 @@ module.exports = function (config) {
     autoWatch: true,
     browsers: ['Chrome'],
     customLaunchers: {
-      // CI and containers, which run as root without a display
+      // CI and containers, which run as root without a display. WebGL without a GPU (the CI machines, a headless Chrome
+      // on a Mac): Chrome only renders it in software, with SwiftShader, when told it may
       ChromeHeadlessCI: {
         base: 'ChromeHeadless',
-        flags: ['--no-sandbox'],
+        flags: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
       },
     },
+    // WebGL in software starts slowly: the browser may be quiet for longer than the 30 s karma waits by default
+    browserNoActivityTimeout: 120000,
     singleRun: false,
   });
 };

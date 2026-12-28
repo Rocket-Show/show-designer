@@ -1,5 +1,6 @@
 import { Component, HostListener, OnInit } from '@angular/core';
 import { BsModalRef } from 'ngx-bootstrap/modal';
+import { millisToSeconds, secondsToMillis } from '../../models/seconds';
 import { TransitionCurveType, transitionCurveTypes } from '../../models/transition-curve';
 import { Scene } from '../../models/scene';
 import { ColorService } from '../../services/color.service';
@@ -20,8 +21,8 @@ export class SceneSettingsComponent implements OnInit {
   colorAuto: boolean;
   icon: string;
   dimmer: number;
-  fadeInMillis: number;
-  fadeOutMillis: number;
+  fadeInSeconds: any;
+  fadeOutSeconds: any;
   fadeInPre: boolean;
   fadeOutPost: boolean;
   fadeInCurve: TransitionCurveType;
@@ -50,8 +51,8 @@ export class SceneSettingsComponent implements OnInit {
     this.colorAuto = this.scene.colorAuto;
     this.icon = this.scene.icon;
     this.dimmer = this.scene.dimmer;
-    this.fadeInMillis = this.scene.fadeInMillis;
-    this.fadeOutMillis = this.scene.fadeOutMillis;
+    this.fadeInSeconds = millisToSeconds(this.scene.fadeInMillis);
+    this.fadeOutSeconds = millisToSeconds(this.scene.fadeOutMillis);
     this.fadeInPre = this.scene.fadeInPre;
     this.fadeOutPost = this.scene.fadeOutPost;
     this.fadeInCurve = this.scene.fadeInCurve;
@@ -87,12 +88,8 @@ export class SceneSettingsComponent implements OnInit {
     this.scene.icon = this.icon;
     this.scene.dimmer = this.dimmer;
 
-    if (!isNaN(this.fadeInMillis) && this.fadeInMillis >= 0) {
-      this.scene.fadeInMillis = +this.fadeInMillis;
-    }
-    if (!isNaN(this.fadeOutMillis) && this.fadeOutMillis >= 0) {
-      this.scene.fadeOutMillis = +this.fadeOutMillis;
-    }
+    this.scene.fadeInMillis = secondsToMillis(this.fadeInSeconds, this.scene.fadeInMillis);
+    this.scene.fadeOutMillis = secondsToMillis(this.fadeOutSeconds, this.scene.fadeOutMillis);
 
     this.scene.fadeInPre = this.fadeInPre;
     this.scene.fadeOutPost = this.fadeOutPost;

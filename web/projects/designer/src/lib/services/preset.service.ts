@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Subject } from 'rxjs';
+import { FanStop, getFanMiddleValue, isFanned } from '../models/fan';
 import { CachedFixtureCapability } from '../models/cached-fixture-capability';
 import { CachedFixtureChannel } from '../models/cached-fixture-channel';
 import { Color } from '../models/color';
@@ -9,6 +10,7 @@ import { FixtureCapabilityValue } from '../models/fixture-capability-value';
 import { FixtureChannelValue } from '../models/fixture-channel-value';
 import { FixtureProfile } from '../models/fixture-profile';
 import { EffectCurve } from '../models/effect-curve';
+import { EffectPixel } from '../models/effect-pixel';
 import { Preset } from '../models/preset';
 import { PresetStep } from '../models/preset-step';
 import { EffectService } from './effect.service';
@@ -22,13 +24,98 @@ import { LivePreviewService } from './live-preview.service';
 import { AnimationService } from './animation.service';
 import {
   getPositionedChannelValue,
+  getRotationAngleChannelValue,
+  isRotationCapabilityType,
   getShakeChannelValue,
+  isCommandCapabilityType,
   isOverridingCapabilityType,
   isPositionedCapabilityType,
 } from '../models/capability-position';
-import { getPanTiltChannelValue, isPanTilt, PanTiltContext } from '../models/pan-tilt';
+import { getMaintenanceCapability, MaintenanceAction } from '../models/maintenance';
+import { getProgramChannelValue } from '../models/program';
+import { getPanTiltChannelValue, isPanTilt } from '../models/pan-tilt';
 import { getFixtureCapabilityValues } from '../models/subtractive-color';
 import { countModelSpecificValues } from '../models/model-specific';
+
+// The entries of a list of fixtures as they were: the entries themselves, and which fixture and pixel each one was
+interface ChaseEntries {
+  list: PresetFixture[];
+  fixtureUuids: string[];
+  pixelKeys: string[];
+}
+
+// the chases of a preset (see PresetService.chaseCacheOf), and what they were worked out from
+interface ChaseCache {
+  global: boolean;
+  entries: ChaseEntries;
+  projectEntries: ChaseEntries;
+  // each fixture of the project with its universe and its address, one after the other
+  addresses: any[];
+  ordered?: PresetFixture[];
+  indices?: Map<string, number>;
+  wholeFixtureChase?: { indices: Map<string, number>; count: number };
+  count?: number;
+}
+
+function entriesOf(list: PresetFixture[]): ChaseEntries {
+  return {
+    list: list.slice(),
+    fixtureUuids: list.map((entry) => entry.fixtureUuid),
+    pixelKeys: list.map((entry) => entry.pixelKey),
+  };
+}
+
+function sameEntries(entries: ChaseEntries, list: PresetFixture[]): boolean {
+  if (entries.list.length !== list.length) {
+    return false;
+  }
+
+  for (let i = 0; i < list.length; i++) {
+    if (entries.list[i] !== list[i] || entries.fixtureUuids[i] !== list[i].fixtureUuid || entries.pixelKeys[i] !== list[i].pixelKey) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function addressesOf(fixtures: Fixture[]): any[] {
+  const addresses: any[] = [];
+
+  for (const fixture of fixtures) {
+    addresses.push(fixture, fixture.dmxUniverseUuid, fixture.dmxFirstChannel);
+  }
+
+  return addresses;
+}
+
+function chaseCacheIsValid(cache: ChaseCache, preset: Preset, projectFixtures: PresetFixture[], fixtures: Fixture[]): boolean {
+  if (cache.global !== preset.useGlobalFixtureOrder || !sameEntries(cache.entries, preset.fixtures)) {
+    return false;
+  }
+
+  if (preset.useGlobalFixtureOrder && !sameEntries(cache.projectEntries, projectFixtures)) {
+    return false;
+  }
+
+  if (cache.addresses.length !== fixtures.length * 3) {
+    return false;
+  }
+
+  for (let i = 0; i < fixtures.length; i++) {
+    const fixture = fixtures[i];
+
+    if (
+      cache.addresses[i * 3] !== fixture ||
+      cache.addresses[i * 3 + 1] !== fixture.dmxUniverseUuid ||
+      cache.addresses[i * 3 + 2] !== fixture.dmxFirstChannel
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -49,8 +136,11 @@ export class PresetService {
   // is also what the preview shows while nothing is playing.
   selectedStep: PresetStep;
 
-  // the fixtures of a preset indexed by fixture uuid (see getPresetFixturesByUuid)
-  private presetFixtureIndex = new WeakMap<Preset, { list: PresetFixture[]; length: number; byUuid: Map<string, PresetFixture[]> }>();
+  // the chases of each preset, worked out once from what they depend on (see chaseCacheOf)
+  private chaseCaches = new WeakMap<Preset, ChaseCache>();
+
+  // the fixtures of a preset indexed by fixture uuid and pixel key (see getPresetFixture)
+  private presetFixtureIndex = new WeakMap<Preset, { list: PresetFixture[]; length: number; byKey: Map<string, PresetFixture> }>();
 
   // fires, when the current preview element has changed (scene/preset)
   previewSelectionChanged: Subject<void> = new Subject<void>();
@@ -150,49 +240,89 @@ export class PresetService {
     return fixtureUuid1 === fixtureUuid2 && ((!pixelKey1 && !pixelKey2) || pixelKey1 === pixelKey2);
   }
 
-  getPresetFixture(preset: Preset, fixtureUuid: string, pixelKey?: string): PresetFixture {
-    // only the fixtures of this uuid can match, which are the fixture itself and its pixels
-    for (const fixture of this.getPresetFixturesByUuid(preset, fixtureUuid)) {
-      if (this.fixtureUuidAndPixelKeyEquals(fixture.fixtureUuid, fixtureUuid, fixture.pixelKey, pixelKey)) {
-        return fixture;
-      }
-    }
-
-    return null;
-  }
-
   // getPresetFixture() is called from templates and therefore runs for every fixture on every
   // change detection cycle, which a slider being dragged triggers with each mouse move. Walking
-  // all fixtures of the preset each time makes that quadratic, so index them by uuid instead.
-  // A preset only ever gets fixtures added, removed or reordered, never exchanged in place, so
-  // the list itself together with its length tells us whether the index is still valid.
-  // Reordering leaves it valid, because a preset holds at most one entry per fixture and pixel.
-  private getPresetFixturesByUuid(preset: Preset, fixtureUuid: string): PresetFixture[] {
+  // all fixtures of the preset each time makes that quadratic (a matrix alone brings hundreds of
+  // pixels of one fixture), so index them by fixture and pixel instead. A preset only ever gets
+  // fixtures added, removed or reordered, never exchanged in place, so the list itself together
+  // with its length tells us whether the index is still valid. Reordering leaves it valid,
+  // because a preset holds at most one entry per fixture and pixel (the first one counts).
+  getPresetFixture(preset: Preset, fixtureUuid: string, pixelKey?: string): PresetFixture {
     let index = this.presetFixtureIndex.get(preset);
 
     if (!index || index.list !== preset.fixtures || index.length !== preset.fixtures.length) {
-      const byUuid = new Map<string, PresetFixture[]>();
+      const byKey = new Map<string, PresetFixture>();
 
       for (const fixture of preset.fixtures) {
-        const fixturesOfUuid = byUuid.get(fixture.fixtureUuid);
+        const key = this.presetFixtureKey(fixture.fixtureUuid, fixture.pixelKey);
 
-        if (fixturesOfUuid) {
-          fixturesOfUuid.push(fixture);
-        } else {
-          byUuid.set(fixture.fixtureUuid, [fixture]);
+        if (!byKey.has(key)) {
+          byKey.set(key, fixture);
         }
       }
 
-      index = { list: preset.fixtures, length: preset.fixtures.length, byUuid };
+      index = { list: preset.fixtures, length: preset.fixtures.length, byKey };
       this.presetFixtureIndex.set(preset, index);
     }
 
-    return index.byUuid.get(fixtureUuid) || [];
+    return index.byKey.get(this.presetFixtureKey(fixtureUuid, pixelKey)) || null;
   }
 
-  // all fixtures of a preset in the order they are chased in: either the global
-  // order of the project or the preset's own one
+  // a fixture and one of its pixels, matched like fixtureUuidAndPixelKeyEquals does: no pixel
+  // key is the fixture itself
+  private presetFixtureKey(fixtureUuid: string, pixelKey: string): string {
+    return fixtureUuid + '/' + (pixelKey || '');
+  }
+
+  // The chases of a preset are worked out in every frame of the preview, but change only with what they are worked out
+  // from: the fixtures of the preset (their order, and which fixture and pixel each one is), the order of the fixtures
+  // of the project, where the preset follows it, and the addresses of the fixtures (fixtures at the same one are the
+  // same lamp). Telling whether any of it changed takes a few comparisons for each fixture, working the chases out
+  // takes far more. What is handed out is shared: it is only read.
+  private chaseCacheOf(preset: Preset): ChaseCache {
+    const project = this.projectService.project;
+    let cache = this.chaseCaches.get(preset);
+
+    if (!cache || !chaseCacheIsValid(cache, preset, project.presetFixtures, project.fixtures)) {
+      cache = {
+        global: preset.useGlobalFixtureOrder,
+        entries: entriesOf(preset.fixtures),
+        projectEntries: preset.useGlobalFixtureOrder ? entriesOf(project.presetFixtures) : undefined,
+        addresses: addressesOf(project.fixtures),
+      };
+      this.chaseCaches.set(preset, cache);
+    }
+
+    return cache;
+  }
+
+  // all fixtures of a preset in the order they are chased in: either the global order of the project or the preset's
+  // own one
   getOrderedPresetFixtures(preset: Preset): PresetFixture[] {
+    const cache = this.chaseCacheOf(preset);
+
+    return cache.ordered || (cache.ordered = this.orderPresetFixtures(preset));
+  }
+
+  // the place of each fixture of a preset in its chase by whole fixtures (see countPresetWholeFixtureChase)
+  getPresetWholeFixtureChase(preset: Preset): { indices: Map<string, number>; count: number } {
+    const cache = this.chaseCacheOf(preset);
+
+    return cache.wholeFixtureChase || (cache.wholeFixtureChase = this.countPresetWholeFixtureChase(preset));
+  }
+
+  // the number of chase steps of a preset (see countPresetFixtures)
+  getPresetFixtureCount(preset: Preset): number {
+    const cache = this.chaseCacheOf(preset);
+
+    if (cache.count === undefined) {
+      cache.count = this.countPresetFixtures(preset);
+    }
+
+    return cache.count;
+  }
+
+  private orderPresetFixtures(preset: Preset): PresetFixture[] {
     if (!preset.useGlobalFixtureOrder) {
       return preset.fixtures;
     }
@@ -200,11 +330,6 @@ export class PresetService {
     return this.projectService.project.presetFixtures.filter((projectFixture) =>
       this.getPresetFixture(preset, projectFixture.fixtureUuid, projectFixture.pixelKey)
     );
-  }
-
-  // a fixture or one of its pixels, as getPresetFixtureIndices() keys them
-  getPresetFixtureKey(fixtureUuid: string, pixelKey: string): string {
-    return fixtureUuid + '\u0000' + (pixelKey || '');
   }
 
   // fixtures sharing a DMX universe, address and pixel key are the same lamp
@@ -218,33 +343,45 @@ export class PresetService {
     return `${fixture.dmxUniverseUuid}\u0000${fixture.dmxFirstChannel}\u0000${presetFixture.pixelKey || ''}`;
   }
 
-  // the place of each fixture (or pixel) of a preset in its chase, by getPresetFixtureKey(). The
-  // fixtures of the same lamp take one step only, a fixture listed more than once chases at its
-  // first place.
-  getPresetFixtureIndices(preset: Preset): Map<string, number> {
+  // The place of each fixture of a preset in its chase by fixture uuid, a fixture with all of its pixels taking one step,
+  // and the number of steps: the pixel effects chase from one fixture to the next, not from pixel to pixel. Fixtures sharing
+  // a DMX universe and address are the same lamp and take one step only, like in getPresetFixtureIndices().
+  private countPresetWholeFixtureChase(preset: Preset): { indices: Map<string, number>; count: number } {
     const indices = new Map<string, number>();
     const countedLamps = new Set<string>();
+    const lampKey = (presetFixture: PresetFixture) => {
+      const fixture = this.fixtureService.getFixtureByUuid(presetFixture.fixtureUuid);
+      return fixture ? `${fixture.dmxUniverseUuid}\u0000${fixture.dmxFirstChannel}` : undefined;
+    };
 
     for (const presetFixture of this.getOrderedPresetFixtures(preset)) {
-      const key = this.getPresetFixtureKey(presetFixture.fixtureUuid, presetFixture.pixelKey);
-
-      if (!indices.has(key)) {
-        indices.set(key, countedLamps.size);
+      if (!indices.has(presetFixture.fixtureUuid)) {
+        indices.set(presetFixture.fixtureUuid, countedLamps.size);
       }
 
-      const lampKey = this.getLampKey(presetFixture);
+      const lamp = lampKey(presetFixture);
 
-      if (lampKey !== undefined) {
-        countedLamps.add(lampKey);
+      if (lamp !== undefined) {
+        countedLamps.add(lamp);
       }
     }
 
-    return indices;
+    const lamps = new Set<string>();
+
+    for (const presetFixture of preset.fixtures) {
+      const lamp = lampKey(presetFixture);
+
+      if (lamp !== undefined) {
+        lamps.add(lamp);
+      }
+    }
+
+    return { indices, count: lamps.size };
   }
 
   // the number of chase steps of a preset: fixtures sharing a DMX universe, address
   // and pixel key are the same lamp and therefore count only once
-  getPresetFixtureCount(preset: Preset): number {
+  private countPresetFixtures(preset: Preset): number {
     const countedLamps = new Set<string>();
 
     for (const presetFixture of preset.fixtures) {
@@ -420,6 +557,45 @@ export class PresetService {
     this.capabilityValuesChanged.next();
   }
 
+  // The value of the step of exactly the passed kind (e.g. the rotation of one wheel of one model, not the one of all
+  // wheels), or undefined
+  getExactCapabilityValue(step: PresetStep, type: FixtureCapabilityType, wheel: string, profileUuid: string): FixtureCapabilityValue {
+    return step?.fixtureCapabilityValues.find(
+      (value) =>
+        value.type === type &&
+        (value.wheel ?? undefined) === (wheel ?? undefined) &&
+        (value.profileUuid ?? undefined) === (profileUuid ?? undefined)
+    );
+  }
+
+  // put a capability value on the step in place of the one of exactly its kind (see getExactCapabilityValue), or take
+  // that one away (no value)
+  putExactCapabilityValue(
+    step: PresetStep,
+    type: FixtureCapabilityType,
+    wheel: string,
+    profileUuid: string,
+    value: FixtureCapabilityValue
+  ) {
+    if (!step) {
+      return;
+    }
+
+    const existing = this.getExactCapabilityValue(step, type, wheel, profileUuid);
+
+    if (existing) {
+      step.fixtureCapabilityValues.splice(step.fixtureCapabilityValues.indexOf(existing), 1);
+    }
+
+    if (value) {
+      // an edit turns the value on
+      value.deactivated = undefined;
+      step.fixtureCapabilityValues.push(value);
+    }
+
+    this.capabilityValuesChanged.next();
+  }
+
   // put a capability value on the step as it is, in place of the one it had of the same kind (e.g. a position of a
   // moving head with all it says: its degrees, its fan and the spot it aims at)
   putCapabilityValue(step: PresetStep, capabilityValue: FixtureCapabilityValue) {
@@ -431,6 +607,8 @@ export class PresetService {
       capabilityValue.profileUuid,
       capabilityValue.blade
     );
+    // an edit turns the value on
+    capabilityValue.deactivated = undefined;
     step.fixtureCapabilityValues.push(capabilityValue);
     this.capabilityValuesChanged.next();
   }
@@ -489,6 +667,44 @@ export class PresetService {
     this.capabilityValuesChanged.next();
   }
 
+  // The stops a value of the step is fanned out over the fixtures of the preset with (see fan), or undefined if it
+  // isn't fanned
+  getCapabilityFan(step: PresetStep, capabilityType: FixtureCapabilityType, color?: FixtureCapabilityColor, blade?: string): FanStop[] {
+    const value = this.getCapabilityValue(step, capabilityType, color, undefined, undefined, blade);
+
+    return isFanned(value) ? value.fan : undefined;
+  }
+
+  // Fans a value of the step out over the fixtures of the preset with the passed stops, or takes its fan away (no
+  // stops), keeping what else it says. A value the step doesn't have yet is added. The value is saved as the one of the
+  // fixture in the middle, which a player not knowing the fans plays on all of them.
+  setCapabilityFan(
+    step: PresetStep,
+    capabilityType: FixtureCapabilityType,
+    stops: FanStop[],
+    color?: FixtureCapabilityColor,
+    blade?: string
+  ) {
+    if (!step) {
+      return;
+    }
+
+    const existing = this.getCapabilityValue(step, capabilityType, color, undefined, undefined, blade);
+    const value = new FixtureCapabilityValue(existing ? { ...existing } : { type: capabilityType, color, blade });
+    value.type = capabilityType;
+    value.color = color;
+    value.blade = blade;
+
+    if (stops && stops.length > 0) {
+      value.fan = stops.map((stop) => new FanStop(stop));
+      value.valuePercentage = getFanMiddleValue(value.fan);
+    } else {
+      value.fan = undefined;
+    }
+
+    this.putCapabilityValue(step, value);
+  }
+
   getCapabilityValue(
     step: PresetStep,
     capabilityType: FixtureCapabilityType,
@@ -532,6 +748,93 @@ export class PresetService {
       }
     }
     return undefined;
+  }
+
+  // Turns the capability value of the step of the passed kind off: the step keeps it with all it says, to be turned on
+  // again (e.g. after a venue it didn't suit), but the preset doesn't play it (see played-values)
+  deactivateCapabilityValue(
+    step: PresetStep,
+    capabilityType: FixtureCapabilityType,
+    color?: FixtureCapabilityColor,
+    wheel?: string,
+    profileUuid?: string,
+    blade?: string
+  ) {
+    const value = this.getCapabilityValue(step, capabilityType, color, wheel, profileUuid, blade);
+
+    if (value) {
+      value.deactivated = true;
+      this.capabilityValuesChanged.next();
+    }
+  }
+
+  // Turns the capability value of the step of the passed kind on again, as it was: whether the step had one turned off
+  reactivateCapabilityValue(
+    step: PresetStep,
+    capabilityType: FixtureCapabilityType,
+    color?: FixtureCapabilityColor,
+    wheel?: string,
+    profileUuid?: string,
+    blade?: string
+  ): boolean {
+    const value = this.getCapabilityValue(step, capabilityType, color, wheel, profileUuid, blade);
+
+    if (!value?.deactivated) {
+      return false;
+    }
+
+    value.deactivated = undefined;
+    this.capabilityValuesChanged.next();
+    return true;
+  }
+
+  // whether the step has a capability value of the passed kind which is on
+  hasActiveCapabilityValue(
+    step: PresetStep,
+    capabilityType: FixtureCapabilityType,
+    color?: FixtureCapabilityColor,
+    wheel?: string,
+    profileUuid?: string,
+    blade?: string
+  ): boolean {
+    const value = this.getCapabilityValue(step, capabilityType, color, wheel, profileUuid, blade);
+
+    return !!value && !value.deactivated;
+  }
+
+  private getChannelValueOf(channelName: string, profileUuid: string): FixtureChannelValue {
+    return this.selectedStep?.fixtureChannelValues.find(
+      (channelValue) => channelValue.channelName === channelName && channelValue.profileUuid === profileUuid
+    );
+  }
+
+  // Turns the value of a channel of the selected step off, keeping it to be turned on again (see
+  // deactivateCapabilityValue)
+  deactivateChannelValue(channelName: string, profileUuid: string) {
+    const channelValue = this.getChannelValueOf(channelName, profileUuid);
+
+    if (channelValue) {
+      channelValue.deactivated = true;
+    }
+  }
+
+  // Turns the value of a channel of the selected step on again, as it was: whether the step had one turned off
+  reactivateChannelValue(channelName: string, profileUuid: string): boolean {
+    const channelValue = this.getChannelValueOf(channelName, profileUuid);
+
+    if (!channelValue?.deactivated) {
+      return false;
+    }
+
+    channelValue.deactivated = undefined;
+    return true;
+  }
+
+  // whether the selected step has a value of the channel which is on
+  hasActiveChannelValue(channelName: string, profileUuid: string): boolean {
+    const channelValue = this.getChannelValueOf(channelName, profileUuid);
+
+    return !!channelValue && !channelValue.deactivated;
   }
 
   deleteChannelValue(channelName: string, profileUuid: string) {
@@ -725,7 +1028,7 @@ export class PresetService {
     profileUuid: string,
     preset?: Preset
   ): boolean {
-    return getFixtureCapabilityValues(capabilityValues, channels).some((capabilityValue) =>
+    return getFixtureCapabilityValues(capabilityValues, channels, preset?.emittersFromColor).some((capabilityValue) =>
       channels.some(
         (channel) =>
           channel.channel &&
@@ -752,7 +1055,39 @@ export class PresetService {
   // the value a positioned capability value (see capability-position) drives a channel of a fixture of the passed
   // profile to, or undefined, if the channel doesn't do it
   getPositionedChannelValue(capabilityValue: FixtureCapabilityValue, channel: CachedFixtureChannel, profileUuid: string): number {
-    if (!(capabilityValue.valuePercentage >= 0) || (capabilityValue.profileUuid && capabilityValue.profileUuid !== profileUuid)) {
+    if (capabilityValue.profileUuid && capabilityValue.profileUuid !== profileUuid) {
+      return undefined;
+    }
+
+    // a program of the fixture, at the speed of the value
+    if (capabilityValue.type === FixtureCapabilityType.Effect) {
+      return getProgramChannelValue(
+        channel,
+        capabilityValue.programNumber,
+        capabilityValue.soundControlled,
+        capabilityValue.valuePercentage
+      );
+    }
+
+    // a reset or the lamp switched on or off, on the channel doing it
+    if (capabilityValue.type === FixtureCapabilityType.Maintenance) {
+      const found = capabilityValue.maintenanceAction
+        ? getMaintenanceCapability([channel], capabilityValue.maintenanceAction as MaintenanceAction)
+        : undefined;
+
+      return found ? found.capability.centerValue : undefined;
+    }
+
+    // a rotation turning (a wheel, if it names one) to an angle and holding it there
+    if (
+      isRotationCapabilityType(capabilityValue.type) &&
+      typeof capabilityValue.valueDegrees === 'number' &&
+      !isNaN(capabilityValue.valueDegrees)
+    ) {
+      return getRotationAngleChannelValue(channel, capabilityValue.type, capabilityValue.valueDegrees, capabilityValue.wheel);
+    }
+
+    if (!(capabilityValue.valuePercentage >= 0)) {
       return undefined;
     }
 
@@ -760,23 +1095,14 @@ export class PresetService {
       return getShakeChannelValue(channel, capabilityValue.wheel, capabilityValue.slotNumber, capabilityValue.valuePercentage);
     }
 
-    return getPositionedChannelValue(channel, capabilityValue.type, capabilityValue.valuePercentage, capabilityValue.blade);
-  }
-
-  // the value a pan or tilt value points a fixture of the passed profile at with a channel, or undefined, if the channel
-  // doesn't turn it on that axis (see pan-tilt). The context places the fixture within its preset and on the stage.
-  getPanTiltChannelValue(
-    capabilityValue: FixtureCapabilityValue,
-    channel: CachedFixtureChannel,
-    profileUuid: string,
-    preset: Preset,
-    context: PanTiltContext
-  ): number {
-    if (capabilityValue.profileUuid && capabilityValue.profileUuid !== profileUuid) {
-      return undefined;
-    }
-
-    return getPanTiltChannelValue(capabilityValue, channel, preset.mirrorsCapability(capabilityValue.type), context);
+    return getPositionedChannelValue(
+      channel,
+      capabilityValue.type,
+      capabilityValue.valuePercentage,
+      capabilityValue.blade,
+      capabilityValue.shutterEffect,
+      capabilityValue.wheel
+    );
   }
 
   // the value a channel is driven to by the capability values of a preset, or undefined, if no
@@ -792,7 +1118,7 @@ export class PresetService {
   ): number {
     let value: number;
 
-    const fixtureCapabilityValues = getFixtureCapabilityValues(capabilityValues, fixtureChannels);
+    const fixtureCapabilityValues = getFixtureCapabilityValues(capabilityValues, fixtureChannels, preset?.emittersFromColor);
 
     for (const capabilityValue of fixtureCapabilityValues) {
       if (isOverridingCapabilityType(capabilityValue.type)) {
@@ -800,8 +1126,8 @@ export class PresetService {
         continue;
       }
 
-      if (isPositionedCapabilityType(capabilityValue.type)) {
-        // a position drives the channel as a whole, like in the preview
+      if (isPositionedCapabilityType(capabilityValue.type) || isCommandCapabilityType(capabilityValue.type)) {
+        // a position (and a program or maintenance) drives the channel as a whole, like in the preview
         const positionedValue = this.getPositionedChannelValue(capabilityValue, channel, profileUuid);
 
         if (positionedValue !== undefined) {
@@ -875,10 +1201,30 @@ export class PresetService {
   // capabilities and the channel itself say, but its value is a moving one and, as soon as the
   // effect is chasing, a different one for every fixture -> the channel can only tell that it is
   // in the hands of an effect, not which value it is at.
-  // this follows the same rules as mixEffects() in the preview service.
+  // this follows the same rules as mixEffects() in the preview service: an effect the step
+  // being edited silences leaves the channel to the step.
   channelIsDrivenByEffect(preset: Preset, channel: CachedFixtureChannel, profileUuid: string): boolean {
+    const step = this.getEditStep(preset);
+
     for (const effect of preset.effects) {
-      if (!effect.visible || !(effect instanceof EffectCurve)) {
+      if (!effect.visible || !(effect instanceof EffectCurve) || (step && step.getEffectAmount(effect.uuid) <= 0)) {
+        continue;
+      }
+
+      // a pixel effect lights the red, green and blue of all the fixtures of the preset
+      if (effect instanceof EffectPixel) {
+        if (
+          channel.capabilities.some(
+            (channelCapability) =>
+              channelCapability.capability.type === FixtureCapabilityType.ColorIntensity &&
+              [FixtureCapabilityColor.Red, FixtureCapabilityColor.Green, FixtureCapabilityColor.Blue].indexOf(
+                channelCapability.capability.color
+              ) >= 0
+          )
+        ) {
+          return true;
+        }
+
         continue;
       }
 
@@ -1081,10 +1427,10 @@ export class PresetService {
   }
 
   // the steps of a preset only ever run in the order they are reached, so a step whose
-  // time was changed takes its new place right away
+  // time was changed takes its new place right away, and the others close up around it
   stepChanged() {
     if (this.selectedPreset) {
-      this.presetStepService.sortSteps(this.selectedPreset);
+      this.presetStepService.layoutSteps(this.selectedPreset);
     }
 
     this.stepsChanged.next();
@@ -1141,7 +1487,7 @@ export class PresetService {
       return false;
     }
 
-    const passMillis = preset.steps[0].startMillis + this.presetStepService.getStepsLoopMillis(preset);
+    const passMillis = preset.steps[0].startMillis + this.presetStepService.getStepsPassMillis(preset);
 
     return this.animationService.timeMillis - this.stepPreviewStartMillis >= passMillis;
   }
@@ -1161,6 +1507,7 @@ export class PresetService {
     const preset: Preset = new Preset();
     preset.uuid = this.uuidService.getUuid();
     preset.name = name || 'New Preset';
+    preset.emittersFromColor = true;
 
     // Insert the new preset before the highest currently selected preset
     let highestSelectedPresetIndex = 0;

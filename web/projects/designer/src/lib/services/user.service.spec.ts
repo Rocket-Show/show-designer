@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { Project } from '../models/project';
+import { ConfigService } from './config.service';
 import { UserService } from './user.service';
 
 // The user logged in to the designer API: the token is kept in the local storage for a month.
@@ -31,15 +32,16 @@ describe('UserService', () => {
     clearStorage();
   });
 
-  it('registers a user, named and with a password for an address', () => {
+  // the web server logs the address: the password is sent in the body of a form
+  it('registers a user, named and with a password, in the body of a form', () => {
     const service = createService();
 
     service.register('a+b@example.com', 'Rock & Roll', 'p&ss=w#rd+', true).subscribe();
 
-    const request = http.expectOne(
-      'register?email=a%2Bb%40example.com&username=Rock%20%26%20Roll&password=p%26ss%3Dw%23rd%2B&newsletter=true'
-    );
+    const request = http.expectOne('register');
     expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
+    expect(request.request.body).toBe('email=a%2Bb%40example.com&username=Rock%20%26%20Roll&password=p%26ss%3Dw%23rd%2B&newsletter=true');
     request.flush(null);
   });
 
@@ -49,7 +51,11 @@ describe('UserService', () => {
     expect(service.getHeaders()).toBeNull();
 
     service.login('a+b@example.com', 'p&ss').subscribe();
-    http.expectOne('login?email=a%2Bb%40example.com&password=p%26ss').flush({ token: 'secret', username: 'Moritz' });
+    const request = http.expectOne('login');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
+    expect(request.request.body).toBe('email=a%2Bb%40example.com&password=p%26ss');
+    request.flush({ token: 'secret', username: 'Moritz' });
 
     expect(service.isLoggedIn()).toBe(true);
     expect(service.username).toBe('Moritz');
@@ -99,6 +105,35 @@ describe('UserService', () => {
     expect(service.tokenExpiration).toBeUndefined();
   });
 
+  it('lists the devices linked with the account of the user', () => {
+    localStorage.setItem('token', 'secret');
+    localStorage.setItem('tokenExpiration', new Date(Date.now() + 60000).toISOString());
+    const service = createService();
+    let devices: any;
+
+    service.getDevices().subscribe((result) => (devices = result));
+    const request = http.expectOne('devices');
+    request.flush([{ id: 5, kind: 'rocketshow', name: 'Spark of the band' }]);
+
+    expect(request.request.headers.get('Authorization')).toBe('secret');
+    expect(devices[0].name).toBe('Spark of the band');
+  });
+
+  it('unlinks a device of the user, named by its id in a form', () => {
+    localStorage.setItem('token', 'secret');
+    localStorage.setItem('tokenExpiration', new Date(Date.now() + 60000).toISOString());
+    const service = createService();
+
+    service.unlinkDevice(5).subscribe();
+    const request = http.expectOne('device-unlink');
+    request.flush({});
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBe('id=5');
+    expect(request.request.headers.get('Authorization')).toBe('secret');
+    expect(request.request.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
+  });
+
   it('remembers the project to open next time', () => {
     const service = createService();
     expect(service.getAutoLoadProjectId()).toBeNull();
@@ -112,5 +147,28 @@ describe('UserService', () => {
     service.setAutoLoadProject(new Project({ name: 'New' }));
     expect(service.getAutoLoadProjectId()).toBeNull();
     expect(service.getAutoLoadProjectName()).toBe('New');
+  });
+
+  it('remembers it under names of its own for a host which shares its address with another', () => {
+    const service = createService();
+
+    service.setAutoLoadProject(new Project({ id: 7, name: 'Show' }));
+    TestBed.inject(ConfigService).autoLoadKeyPrefix = 'stick.';
+
+    // (the project of the other host is not the one of this one)
+    expect(service.getAutoLoadProjectId()).toBeNull();
+    expect(service.getAutoLoadProjectName()).toBeNull();
+
+    service.setAutoLoadProject(new Project({ id: -3, name: 'Gig' }));
+    expect(service.getAutoLoadProjectId()).toBe(-3);
+    expect(service.getAutoLoadProjectName()).toBe('Gig');
+    expect(localStorage.getItem('stick.projectId')).toBe('-3');
+    expect(localStorage.getItem('projectId')).toBe('7');
+
+    service.setAutoLoadProject(new Project({ name: 'New' }));
+    expect(localStorage.getItem('stick.projectId')).toBeNull();
+    expect(localStorage.getItem('projectName')).toBe('Show');
+
+    localStorage.removeItem('stick.projectName');
   });
 });

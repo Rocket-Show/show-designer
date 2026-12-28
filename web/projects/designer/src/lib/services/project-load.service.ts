@@ -23,11 +23,15 @@ import { Composition } from '../models/composition';
 import { EffectCurve } from '../models/effect-curve';
 import { EffectPanTilt } from '../models/effect-pan-tilt';
 import { assignTracks } from '../models/timeline-track';
+import { FixtureLibraryService } from './fixture-library.service';
 
 @Injectable({
   providedIn: 'root',
 })
 export class ProjectLoadService {
+  // the project a new one starts from, online and on a Rocket Show device
+  static readonly templateProjectId = 1;
+
   constructor(
     private projectService: ProjectService,
     private previewService: PreviewService,
@@ -43,7 +47,8 @@ export class ProjectLoadService {
     private warningDialogService: WarningDialogService,
     private livePreviewService: LivePreviewService,
     private configService: ConfigService,
-    private effectService: EffectService
+    private effectService: EffectService,
+    private fixtureLibraryService: FixtureLibraryService
   ) {}
 
   // the fixture itself (if it has a channel of its own) and its pixels, as a project of version 1
@@ -301,6 +306,14 @@ export class ProjectLoadService {
       migrated = true;
     }
 
+    // version 11 brought the pixel effects, which an older designer would drop when it saves the project (it refuses a
+    // newer one instead), and the dimmers of the fixtures lighting in colors at full (see Project.colorDimmersAtFull).
+    // An older project keeps them off, so nothing changes and nothing is said about it.
+    if (this.projectService.project.version < 11) {
+      this.projectService.project.colorDimmersAtFull = false;
+      this.projectService.project.version = 11;
+    }
+
     if (migrated) {
       this.warningDialogService.show('designer.project.migrated').subscribe();
     }
@@ -334,8 +347,13 @@ export class ProjectLoadService {
     }
   }
 
-  private afterLoad() {
+  // a project starting anew from one of an older version (the template) is a new show: it plays like one
+  private afterLoad(startsNew = false) {
     this.migrateFromOldProject();
+
+    if (startsNew) {
+      this.projectService.project.colorDimmersAtFull = true;
+    }
     // the panels look the fixtures of the selected preset up in the cache as soon as they
     // hear of the new project or of its selected step -> it has to hold the fixtures of
     // the new project by then, not those of the one before it
@@ -405,13 +423,25 @@ export class ProjectLoadService {
         if (asTemplate) {
           project.id = undefined;
           project.shareToken = undefined;
+
+          // a new show lights the white and the amber LEDs with the parts of its colors, like a preset added to it
+          for (const preset of project.presets) {
+            preset.emittersFromColor = true;
+          }
         }
+
+        // (the template, kept in the version it was saved with)
+        const startsNew = asTemplate && !(project.version >= 11);
 
         this.projectService.project = project;
         this.selectScenesPresetComposition();
-        this.afterLoad();
+        this.afterLoad(startsNew);
 
-        const queryParams: Params = asTemplate ? { id: '', token: '' } : { id, token: project.shareToken };
+        // whether the library has better versions of its profiles by now
+        this.fixtureLibraryService.checkVersions(project.fixtureProfiles);
+
+        // the link to set a new password the designer may have been opened with is no part of a project's address
+        const queryParams: Params = asTemplate ? { id: '', token: '', reset: null } : { id, token: project.shareToken, reset: null };
         this.router.navigate([], {
           relativeTo: this.activatedRoute,
           queryParams,
@@ -446,6 +476,7 @@ export class ProjectLoadService {
     const preset = new Preset();
     preset.uuid = this.uuidService.getUuid();
     preset.name = 'New Preset';
+    preset.emittersFromColor = true;
     this.projectService.project.presets.push(preset);
     this.presetService.selectPreset(0);
 
@@ -463,20 +494,12 @@ export class ProjectLoadService {
 
     this.afterLoad();
 
-    const queryParams: Params = {
-      id: '',
-      token: '',
-    };
-    this.router.navigate([], {
-      relativeTo: this.activatedRoute,
-      queryParams,
-      queryParamsHandling: 'merge', // remove to replace all query params by provided
-    });
+    this.showAddress(project);
   }
 
   template() {
-    // load the template project with id 1
-    this.load(1, null, undefined, true).subscribe();
+    // load the template project
+    this.load(ProjectLoadService.templateProjectId, null, undefined, true).subscribe();
   }
 
   import(data: string) {
@@ -487,9 +510,36 @@ export class ProjectLoadService {
 
     this.selectScenesPresetComposition();
     this.afterLoad();
+    this.fixtureLibraryService.checkVersions(project.fixtureProfiles);
+    this.showAddress(project);
+  }
+
+  // go on with a project the browser kept, with the changes which were not saved (see ProjectDraftService)
+  openDraft(project: Project) {
+    this.projectService.project = project;
+
+    this.selectScenesPresetComposition();
+    this.afterLoad();
+    this.fixtureLibraryService.checkVersions(project.fixtureProfiles);
+    this.showAddress(project);
+  }
+
+  // the address opens the project again after a reload, a project never saved has none
+  private showAddress(project: Project) {
+    const queryParams: Params = {
+      id: project.id || '',
+      token: (project.id && project.shareToken) || '',
+      reset: null,
+    };
+    this.router.navigate([], {
+      relativeTo: this.activatedRoute,
+      queryParams,
+      queryParamsHandling: 'merge', // remove to replace all query params by provided
+    });
   }
 
   // the composition the timeline shows after a state of the project has been put back.
+
   // Its audio file is only loaded again, if another composition is selected now, so
   // that undoing an edit does not interrupt what is playing.
   private restoreSelectedComposition(previousComposition: Composition) {

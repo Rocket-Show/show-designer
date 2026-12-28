@@ -48,6 +48,17 @@
   color: var(--sd-text);
 }
 
+/* a scene of the AI looks on the stage is not in the project yet */
+.preview-ai-badge {
+  flex: none;
+  margin-left: var(--sd-space-1);
+  padding: 0 var(--sd-space-2);
+  border: 1px solid var(--sd-primary);
+  border-radius: 999px;
+  color: var(--sd-primary);
+  white-space: nowrap;
+}
+
 /* a square icon button in the chrome, pushed against its right edge */
 .preview-chrome-button {
   flex: none;
@@ -70,6 +81,18 @@
   background-color: rgba(0, 0, 0, 0.55);
   color: var(--sd-text);
   text-decoration: none;
+}
+
+/* the buttons after the first one sit next to it */
+.preview-chrome-button + .preview-chrome-button {
+  margin-left: 0;
+}
+
+/* a setting which is on (e.g. the glow) */
+.preview-chrome-button-on,
+.preview-chrome-button-on:hover,
+.preview-chrome-button-on:focus {
+  color: var(--sd-primary-text);
 }
 
 /* fills the area the render would take while the preview is hidden */
@@ -95,6 +118,16 @@
 .preview-off .fa {
   margin-bottom: var(--sd-space-1);
   font-size: 1.5rem;
+}
+
+.preview-engine-off {
+  /* (the stage can still be turned around under it) */
+  pointer-events: none;
+}
+
+.preview-engine-reason {
+  font-family: 'SFMono-Regular', 'SF Mono', Menlo, Consolas, monospace;
+  opacity: 0.8;
 }
 
 .preview-off-title {

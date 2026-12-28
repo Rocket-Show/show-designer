@@ -256,6 +256,50 @@ function presetSteps() {
   return write('preset-steps.json', 'presetSteps', 'The state of a preset running through its steps, also chased over its fixtures', cases);
 }
 
+// The steps played in another order than they are written down in: backward, forward and back, and shuffled anew for
+// every pass, over several passes, before the sequence starts and chased over the fixtures
+function presetStepsOrders() {
+  const random = randomSource(31);
+  const cases = [];
+  const orders = ['backward', 'pingpong', 'random', 'random'];
+
+  for (let index = 0; index < 120; index++) {
+    const preset = presetWithSteps(random, 'order-' + index);
+    preset.stepsOrder = orders[index % orders.length];
+    random.maybe(preset, 'stepsSeed', [1, 2, 7, -3, 1000000007, null], 0.6);
+
+    if (index % 3 === 0 && preset.steps.length > 1) {
+      // a step which lasts no time, which the order leaves out
+      const twin = preset.steps[1];
+      preset.steps.splice(2, 0, { ...twin, uuid: twin.uuid + '-twin' });
+    }
+
+    const input = { preset, samples: [] };
+    random.maybe(input, 'fixtureCount', [1, 5], 0.7);
+    const ends = preset.steps.map((step) => step.startMillis);
+
+    for (let sample = 0; sample < 16; sample++) {
+      // over a few passes, which a random order shuffles anew
+      const passes = random.int(6);
+      const near =
+        ends.length > 0 && random.chance(0.4)
+          ? random.pick(ends) + random.pick([-1, 0, 0.5, 1, 50, 99.9]) + passes * random.pick([0, 1000, 2000.5])
+          : random.number(30000) - 2000;
+
+      input.samples.push({ timeMillis: near, fixtureIndex: random.int(5) });
+    }
+
+    cases.push({ name: `${preset.stepsOrder} ${preset.steps.length} steps ${index}`, input });
+  }
+
+  return write(
+    'preset-steps-orders.json',
+    'presetSteps',
+    'The state of a preset playing its steps backward, forward and back or in a random order, also chased over its fixtures',
+    cases
+  );
+}
+
 // ---- the intensity of presets and scenes ------------------------------------------------------
 
 function presetIntensity() {
@@ -392,7 +436,7 @@ function libraryModes() {
           name: `${name} ${modeName} ${look}`,
           input: {
             project: {
-              version: 10,
+              version: 11,
               fixtureProfiles: [{ $profile: name }],
               fixtures: [{ uuid: 'fixture', profileUuid: name, modeShortName: modeName, dmxUniverseUuid: 'u', dmxFirstChannel: 0 }],
               presetFixtures: presetFixtures('fixture', profile),
@@ -438,7 +482,7 @@ function scenarioProject(random) {
   );
 
   return {
-    version: 10,
+    version: 11,
     masterDimmerValue: random.pick([1, 1, 0.5]),
     fixtureProfiles: [...testProfiles, 'chauvet-dj/colorband-pix'].map((name) => ({ $profile: name })),
     fixtures: testFixtures,
@@ -631,6 +675,71 @@ function scenarios() {
   );
 }
 
+// The timing of the clips: steps following the beat at the tempo of the composition (written down at another one), and
+// the effects and the steps of the clips running on through the hold points of the timeline. A run with holds names
+// the hold points it played through with the time held at each: the ones at or before a time count for it.
+function channelValuesTiming() {
+  const random = randomSource(41);
+  const cases = [];
+
+  for (let index = 0; index < 20; index++) {
+    const project = scenarioProject(random);
+    const composition = project.compositions[0];
+    const presetCount = 1 + random.int(3);
+
+    for (let presetIndex = 0; presetIndex < presetCount; presetIndex++) {
+      const preset = randomPreset(random, project, presetIndex);
+
+      if (random.chance(0.7)) {
+        preset.stepsLengthMode = 'beats';
+        preset.stepsBeatsPerMinute = random.pick([120, 100, 128, 93.5]);
+      }
+
+      project.presets.push(preset);
+    }
+
+    project.scenes.push({ uuid: 'scene-0', name: 'Scene 0', presetUuids: project.presets.map((preset) => preset.uuid) });
+    composition.tracks.push({ uuid: 'track-0', name: 'Track 0' });
+
+    let startMillis = random.pick([0, 500, 1000.5]);
+
+    for (let clip = 0; clip < 2; clip++) {
+      const endMillis = startMillis + random.pick([3000, 4000, 6857.142857]);
+      composition.scenePlaybackRegions.push({ sceneUuid: 'scene-0', startMillis, endMillis, trackUuid: 'track-0' });
+      startMillis = endMillis + random.pick([0, 250]);
+    }
+
+    // holds within the clips, one right at the start of a clip, the last one held for a while so far
+    const holds = [
+      { positionMillis: composition.scenePlaybackRegions[0].startMillis, heldMillis: random.pick([250, 1000]) },
+      { positionMillis: random.pick([2000, 2500.5]), heldMillis: random.pick([1500, 333.3]) },
+      { positionMillis: random.pick([5000, 5750]), heldMillis: random.pick([10000, 750.25]) },
+    ];
+
+    const times = [];
+    for (let time = 0; time <= 12000; time += 500) {
+      times.push(time + random.pick([0, 0, 0.5]));
+    }
+    times.push(...holds.map((hold) => hold.positionMillis));
+
+    const preset = random.pick(project.presets);
+    const runs = [
+      { preview: { mode: 'timeline', composition: 'Song' }, times },
+      { preview: { mode: 'timeline', composition: 'Song' }, times, holds },
+      { preview: { mode: 'preset', preset: preset.uuid, stepPreviewStartMillis: 250 }, times: [0, 250, 900, 1750.5, 4000, 7333] },
+    ];
+
+    cases.push({ name: `timing ${index}`, input: { project, runs } });
+  }
+
+  return write(
+    'channel-values-timing.json',
+    'channelValues',
+    'Steps following the beat at the tempo of the composition, and clips running on through the holds of the timeline',
+    cases
+  );
+}
+
 // ---- edges: values right on the boundaries the cases above pass by ------------------------------
 
 // times exactly where a fade starts or ends, also where a fade in still runs as the fade out
@@ -774,6 +883,90 @@ function presetStepsEdges() {
         samples: samples([1000, 1500, 2000]),
       },
     },
+    {
+      // Where the moving heads point travels for each of them on its own, from the value of the step before (a fan to
+      // a spot, a spot to a percentage), unless both are percentages of the range alone. Each blade of a framing
+      // shutter travels from the same blade.
+      name: 'positions of moving heads and blades travelling from one step to the next',
+      input: {
+        preset: {
+          uuid: 'heads',
+          steps: [
+            step('fanned', 0, {
+              fixtureCapabilityValues: [
+                { type: 'Pan', valueDegrees: 20, spreadDegrees: 90 },
+                { type: 'Tilt', valuePercentage: 0.4 },
+                { type: 'BladeInsertion', blade: 'Top', valuePercentage: 0.2 },
+                { type: 'BladeInsertion', blade: 'Left', valuePercentage: 0.9 },
+              ],
+            }),
+            step(
+              'spot',
+              1000,
+              {
+                fixtureCapabilityValues: [
+                  { type: 'Pan', aimX: 50, aimY: 0, aimZ: 200 },
+                  { type: 'Tilt', valuePercentage: 0.6 },
+                  { type: 'BladeInsertion', blade: 'Left', valuePercentage: 0.1 },
+                  { type: 'BladeInsertion', blade: 'Top', valuePercentage: 0.6 },
+                ],
+              },
+              { transitionMillis: 1000 }
+            ),
+            step('percentage', 2000, { fixtureCapabilityValues: [{ type: 'Pan', valuePercentage: 0.25 }] }, { transitionMillis: 500 }),
+          ],
+        },
+        samples: samples([1000, 1500, 2000, 2250, 2500]),
+      },
+    },
+    {
+      // A value fanned out over the fixtures travels for each fixture on its own, from a value or a fan, into a value or
+      // a fan; the pan fanned from the middle keeps the shape of its fan
+      name: 'fans travelling from one step to the next',
+      input: {
+        preset: {
+          uuid: 'fans',
+          steps: [
+            step('plain', 0, {
+              fixtureCapabilityValues: [
+                { type: 'Intensity', valuePercentage: 1 },
+                {
+                  type: 'ColorIntensity',
+                  color: 'Red',
+                  valuePercentage: 0.5,
+                  fan: [
+                    { position: 0, valuePercentage: 0 },
+                    { position: 1, valuePercentage: 1 },
+                  ],
+                },
+                { type: 'Pan', valueDegrees: 0 },
+              ],
+            }),
+            step(
+              'fanned',
+              1000,
+              {
+                fixtureCapabilityValues: [
+                  {
+                    type: 'Intensity',
+                    valuePercentage: 0.5,
+                    fan: [
+                      { position: 0, valuePercentage: 1 },
+                      { position: 0.5, valuePercentage: 0 },
+                      { position: 1, valuePercentage: 1 },
+                    ],
+                  },
+                  { type: 'ColorIntensity', color: 'Red', valuePercentage: 0.2 },
+                  { type: 'Pan', valueDegrees: 10, spreadDegrees: 60, fanShape: 'center' },
+                ],
+              },
+              { transitionMillis: 1000 }
+            ),
+          ],
+        },
+        samples: samples([1000, 1500, 2000]),
+      },
+    },
   ];
 
   return write('preset-steps-edges.json', 'presetSteps', 'The state of a preset right on the edges of its steps', cases);
@@ -787,7 +980,7 @@ function edgeProject(profiles, fixtures, presets, scenes) {
   const presetFixturesOfProject = fixtures.flatMap((fixture) => presetFixtures(fixture.uuid, libraryProfile(fixture.profileUuid)));
 
   return {
-    version: 10,
+    version: 11,
     fixtureProfiles: profiles.map((name) => ({ $profile: name })),
     fixtures,
     presetFixtures: presetFixturesOfProject,
@@ -872,6 +1065,45 @@ function channelValuesEdges() {
         { uuid: 'lit', name: 'Lit', presetUuids: brightnessPresets.map((preset) => preset.uuid) },
       ]),
       runs: previewScenes(['lit']),
+    },
+  });
+
+  // Values switched off in the preset editor (deactivated) are kept, but not played: the color, the brightness and a
+  // channel of the preset on top leave the blue of the one below, and a step switching values off holds the ones of
+  // the step before, as if it didn't name them
+  const switched = [0, 1].map((index) => edgeFixture('switched-' + index, sharedDimmer, '10ch', index));
+  const switchedFixtures = switched.map((par) => ({ fixtureUuid: par.uuid }));
+  const off = (value) => ({ ...value, deactivated: true });
+  const switchedPresets = [
+    edgePreset('blue-below', switchedFixtures, {
+      fixtureCapabilityValues: [capability('Intensity', 0.6), ...rgb(0, 0, 1)],
+    }),
+    edgePreset('switched-off', switchedFixtures, {
+      fixtureCapabilityValues: [off(capability('Intensity', 1)), ...rgb(1, 0, 0).map(off)],
+      fixtureChannelValues: [off({ profileUuid: sharedDimmer, channelName: 'Fixed', value: 200 })],
+    }),
+    {
+      uuid: 'switching-steps',
+      name: 'switching-steps',
+      fixtures: switchedFixtures,
+      steps: [
+        step('dim', 0, { fixtureCapabilityValues: [capability('Intensity', 0.2), ...rgb(1, 0, 0)] }),
+        step('switched', 1000, { fixtureCapabilityValues: [off(capability('Intensity', 1)), ...rgb(0, 1, 0)] }, { transitionMillis: 1000 }),
+      ],
+      effects: [],
+    },
+  ];
+
+  cases.push({
+    name: 'values switched off in the preset editor, kept but not played',
+    input: {
+      project: edgeProject([sharedDimmer], switched, switchedPresets, [
+        { uuid: 'over-blue', name: 'Over blue', presetUuids: ['switched-off', 'blue-below'] },
+      ]),
+      runs: [
+        { preview: { mode: 'scenes', scenes: ['over-blue'] }, times: [0] },
+        { preview: { mode: 'preset', preset: 'switching-steps', stepPreviewStartMillis: 0 }, times: [0, 1500, 2000] },
+      ],
     },
   });
 
@@ -992,7 +1224,7 @@ function channelValuesMixingEdges() {
   };
   const inlineProfiles = [dimmer, colorWheel];
   const project = (fixtures, presets, scenes, extra = {}) => ({
-    version: 10,
+    version: 11,
     fixtureProfiles: [...inlineProfiles, { $profile: 'test/pixel-bar' }, { $profile: 'test/rgb-par' }],
     fixtures,
     presetFixtures: fixtures.flatMap((fixture) =>
@@ -1087,9 +1319,10 @@ function channelValuesMixingEdges() {
   });
 
   // Colors fading in over a par lit blue at half below them: each fading preset lets its par light
-  // as bright as its own dimmer (one for its profile, a dimmer without a value doesn't count), a
-  // curve on the dimmer or else the dimmer below, while it blends its color with the blue. A curve
-  // only on a color or on channels, or an effect which is no curve, leaves the dimmer below alone.
+  // as bright as its own dimmer (one for its profile, a dimmer without a value doesn't count) or
+  // else the dimmer below, which a curve on the dimmer pulses, while it blends its color with the
+  // blue. A curve only on a color or on channels, or an effect which is no curve, leaves the dimmer
+  // below alone.
   const pars = ['own-dimmer', 'dimmer-without-value', 'curve-on-dimmer', 'curve-on-color', 'curve-on-channels', 'pan-tilt'];
   const fading = {
     'own-dimmer': { values: [capability('Intensity', 1, { profileUuid: 'test/rgb-par' })], effects: [] },
@@ -1173,6 +1406,42 @@ function channelValuesMixingEdges() {
         }
       ),
       runs: [{ preview: { mode: 'timeline', composition: 'Song' }, times: [0, 250, 500, 999, 1000, 3000] }],
+    },
+  });
+
+  // A curve on the dimmer pulses the brightness the presets light the pars with, whichever preset does it: one below
+  // the curve, one above it or its own. Without any, the curve lights the pars on its own, from 0 to full.
+  const pulsed = [0, 1, 2, 3].map((index) => edgeFixture('pulsed-' + index, 'test/rgb-par', '6ch', index));
+  const pulsedFixtures = pulsed.map((par) => ({ fixtureUuid: par.uuid }));
+  const pulse = (uuid) => ({
+    type: 'curve',
+    uuid,
+    curveType: 'sine',
+    lengthMillis: 2000,
+    capabilities: [{ type: 'Intensity' }],
+    channels: [],
+  });
+  const pulsePresets = [
+    edgePreset('half', pulsedFixtures, { fixtureCapabilityValues: [capability('Intensity', 0.4), ...rgb(0, 0, 1)] }),
+    edgePreset('bright', pulsedFixtures, { fixtureCapabilityValues: [capability('Intensity', 0.9)] }),
+    { ...edgePreset('pulse', pulsedFixtures, {}), effects: [pulse('pulse')] },
+    {
+      ...edgePreset('pulse-own', pulsedFixtures, { fixtureCapabilityValues: [capability('Intensity', 0.6), ...rgb(1, 0, 0)] }),
+      effects: [pulse('own')],
+    },
+  ];
+  const pulseScenes = [
+    { uuid: 'alone', presetUuids: ['pulse'] },
+    { uuid: 'over-half', presetUuids: ['pulse', 'half'] },
+    { uuid: 'under-bright', presetUuids: ['bright', 'pulse', 'half'] },
+    { uuid: 'own', presetUuids: ['pulse-own'] },
+  ].map((scene) => ({ ...scene, name: scene.uuid }));
+
+  cases.push({
+    name: 'curves on the dimmer pulsing the brightness of the presets above and below them',
+    input: {
+      project: edgeProject(['test/rgb-par'], pulsed, pulsePresets, pulseScenes),
+      runs: pulseScenes.map((scene) => ({ preview: { mode: 'scenes', scenes: [scene.uuid] }, times: [0, 250, 500, 1000, 1500] })),
     },
   });
 
@@ -1553,6 +1822,131 @@ function channelValuesMovements() {
     },
   });
 
+  // A movement runs around where the presets point the heads, whichever preset does it: one below the movement, one
+  // above it, or one above the own position of the movement. Without any, around where they point at rest (the default
+  // of their channels). Of two movements, the one on top wins. A curve on the pan swings the heads around it alike.
+  const layeringPresets = [
+    edgePreset('aim-left', movingFixtures, { fixtureCapabilityValues: [pan({ valueDegrees: -40 }), tilt({ valueDegrees: 25 })] }),
+    { ...edgePreset('sway', movingFixtures, {}), effects: [movement('sway', 'figure8')] },
+    { ...edgePreset('own', movingFixtures, { fixtureCapabilityValues: at }), effects: [movement('own', 'circle')] },
+    { ...edgePreset('line-on-top', movingFixtures, {}), effects: [movement('line-on-top', 'line', { phasingCycles: 0 })] },
+    {
+      ...edgePreset('swing', movingFixtures, {}),
+      effects: [
+        {
+          type: 'curve',
+          uuid: 'swing',
+          curveType: 'sine',
+          lengthMillis: 2000,
+          amplitude: 0.3,
+          capabilities: [{ type: 'Pan' }],
+          channels: [],
+        },
+      ],
+    },
+  ];
+  const layeringScenes = [
+    { uuid: 'position-below', presetUuids: ['sway', 'aim-left'] },
+    { uuid: 'position-above', presetUuids: ['aim-left', 'sway'] },
+    { uuid: 'at-rest', presetUuids: ['sway'] },
+    { uuid: 'over-its-own', presetUuids: ['aim-left', 'own'] },
+    { uuid: 'two-movements', presetUuids: ['line-on-top', 'sway', 'aim-left'] },
+    { uuid: 'curve-over-position', presetUuids: ['swing', 'aim-left'] },
+    { uuid: 'curve-under-position', presetUuids: ['aim-left', 'swing'] },
+  ].map((scene) => ({ ...scene, name: scene.uuid }));
+
+  cases.push({
+    name: 'movements around where the presets above or below them point the moving heads',
+    input: {
+      project: edgeProject([wideMover, movingHead], moving, layeringPresets, layeringScenes),
+      runs: layeringScenes.map((scene) => ({ preview: { mode: 'scenes', scenes: [scene.uuid] }, times: [0, 250, 500, 1000, 1500] })),
+    },
+  });
+
+  // Movements fanned over the heads: a line on the pan fanned from the middle, opening and closing the fan of the step
+  // (mirrored as well), a circle fanned from the first head, chasing over them, and a line fanned over a single head,
+  // which leaves it where the step points it
+  const fannedPresets = [
+    {
+      ...edgePreset('fan-center', movingFixtures, {
+        fixtureCapabilityValues: [pan({ valueDegrees: 10, spreadDegrees: 45 }), tilt({ valueDegrees: 20 })],
+      }),
+      effects: [movement('fan-center', 'line', { sizeTiltDegrees: 0, phasingCycles: 0, fanMode: 'linear' })],
+    },
+    {
+      ...edgePreset('fan-center-mirrored', movingFixtures, {
+        fixtureCapabilityValues: [pan({ valueDegrees: 10, spreadDegrees: 45 }), tilt({ valueDegrees: 20 })],
+      }),
+      effects: [movement('fan-center', 'line', { sizeTiltDegrees: 0, phasingCycles: 0, fanMode: 'linear' })],
+      mirrorPan: true,
+      mirrorTilt: true,
+    },
+    {
+      ...edgePreset('fan-side', movingFixtures, { fixtureCapabilityValues: at }),
+      effects: [movement('fan-side', 'circle', { fanMode: 'side', phasingMode: 'millis', phasingMillis: 250 })],
+    },
+    {
+      ...edgePreset('fan-single', [movingFixtures[0]], { fixtureCapabilityValues: at }),
+      effects: [movement('fan-single', 'line', { fanMode: 'linear' })],
+    },
+  ];
+  const fannedScenes = fannedPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }));
+
+  cases.push({
+    name: 'movements fanned over the moving heads by their place in the row',
+    input: {
+      project: edgeProject([wideMover, movingHead], moving, fannedPresets, fannedScenes),
+      runs: fannedScenes.map((scene) => ({ preview: { mode: 'scenes', scenes: [scene.uuid] }, times: [0, 250, 500, 1000, 1500, 2200] })),
+    },
+  });
+
+  // The heads travelling from one step into the next, each of them on its own: from straight ahead to a fan, from the
+  // fan to a spot on the stage (on an eased curve), from the spot to a percentage of the range (of a project before
+  // the degrees), and from there to another percentage like any other value, mirrored as well. The last step snaps
+  // back to straight ahead at its end.
+  const travelling = [
+    edgeFixture('front-1', wideMover, '5ch', 0),
+    edgeFixture('front-2', movingHead, '6ch', 1),
+    edgeFixture('front-3', wideMover, '5ch', 2),
+  ];
+  const travellingFixtures = travelling.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const travellingSteps = [
+    step('ahead', 0, { fixtureCapabilityValues: [capability('Intensity', 1), pan({ valueDegrees: 0 }), tilt({ valueDegrees: 0 })] }),
+    step(
+      'fanned',
+      1000,
+      { fixtureCapabilityValues: [pan({ valueDegrees: 20, spreadDegrees: 120 }), tilt({ valueDegrees: -30, spreadDegrees: 40 })] },
+      { transitionMillis: 1000 }
+    ),
+    step('spot', 2000, { fixtureCapabilityValues: aim(50, 30, 250, { spreadDegrees: 30 }) }, { transitionCurve: 'ease-in-out' }),
+    step('percentage', 3000, { fixtureCapabilityValues: [pan({ valuePercentage: 0.3 }), tilt({ valuePercentage: 0.7 })] }),
+    step('percentage-2', 4000, { fixtureCapabilityValues: [pan({ valuePercentage: 0.6 }), tilt({ valuePercentage: 0.4 })] }),
+    step('back', 5000, { fixtureCapabilityValues: [pan({ valueDegrees: 0 }), tilt({ valueDegrees: 0 })] }, { transitionCurve: 'snap' }),
+  ];
+  const travellingPresets = [
+    { uuid: 'travelling', name: 'travelling', fixtures: travellingFixtures, steps: travellingSteps, effects: [] },
+    {
+      uuid: 'travelling-mirrored',
+      name: 'travelling-mirrored',
+      fixtures: travellingFixtures,
+      steps: travellingSteps,
+      effects: [],
+      mirrorPan: true,
+      mirrorTilt: true,
+    },
+  ];
+
+  cases.push({
+    name: 'moving heads travelling between fans, spots and positions from one step into the next',
+    input: {
+      project: edgeProject([wideMover, movingHead], travelling, travellingPresets, []),
+      runs: travellingPresets.map((preset) => ({
+        preview: { mode: 'preset', preset: preset.uuid, stepPreviewStartMillis: 0 },
+        times: [0, 500, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6200],
+      })),
+    },
+  });
+
   // Rotations, blades and pulses at both ends, a quarter of the way and in the middle. The iris and the frost are set
   // before and after their pulse, the shake of the gobo picked after the gobo.
   const amounts = [0, 0.25, 0.5, 0.75, 1];
@@ -1582,6 +1976,45 @@ function channelValuesMovements() {
         { uuid: 'spots', name: 'Spots', presetUuids: spotPresets.map((preset) => preset.uuid) },
       ]),
       runs: previewScenes(['spots']),
+    },
+  });
+
+  // The blades of a framing shutter travelling from one step into the next, each blade on its own: the top one closes
+  // while the bottom one opens, the left one only set by the step travelled to
+  const bladeSpot = edgeFixture('blades', effectsSpot, 'full', 0);
+  const bladePreset = {
+    uuid: 'blades',
+    name: 'blades',
+    fixtures: [{ fixtureUuid: bladeSpot.uuid }],
+    steps: [
+      step('open', 0, {
+        fixtureCapabilityValues: [
+          capability('Intensity', 1),
+          capability('BladeInsertion', 0, { blade: 'Top' }),
+          capability('BladeInsertion', 1, { blade: 'Bottom' }),
+        ],
+      }),
+      step(
+        'closed',
+        1000,
+        {
+          fixtureCapabilityValues: [
+            capability('BladeInsertion', 0.8, { blade: 'Bottom' }),
+            capability('BladeInsertion', 1, { blade: 'Top' }),
+            capability('BladeInsertion', 0.5, { blade: 'Left' }),
+          ],
+        },
+        { transitionMillis: 1000 }
+      ),
+    ],
+    effects: [],
+  };
+
+  cases.push({
+    name: 'the blades of a framing shutter travelling from one step into the next',
+    input: {
+      project: edgeProject([effectsSpot], [bladeSpot], [bladePreset], []),
+      runs: [{ preview: { mode: 'preset', preset: 'blades', stepPreviewStartMillis: 0 }, times: [0, 1000, 1250, 1500, 2000] }],
     },
   });
 
@@ -2175,15 +2608,1703 @@ function migrationEdges() {
   );
 }
 
+// ---- pixel patterns ---------------------------------------------------------------------------
+
+const firstPixelPatternNames = ['chase', 'comet', 'wipe', 'flow', 'sparkle', 'plasma', 'ripple', 'shapes', 'fire'];
+const pixelPatternNames = [
+  ...firstPixelPatternNames,
+  'center',
+  'stripes',
+  'stack',
+  'sweep',
+  'spiral',
+  'checker',
+  'rain',
+  'tunnel',
+  'orbit',
+  'wave',
+  'text',
+  'image',
+  'meter',
+  'scope',
+];
+
+// The picture of a text (a brightness for each pixel, mostly on or off, with the columns its letters start at) or of
+// an image (red, green and blue, in one frame or a few of an animation, some of them without a length), as the
+// designer makes it
+function randomBitmap(random, pattern) {
+  const text = pattern === 'text';
+  const width = text ? 4 + random.int(30) : 2 + random.int(12);
+  const height = text ? 5 + random.int(4) : 1 + random.int(8);
+  const channels = text ? 1 : 3;
+  const frameCount = text ? 1 : random.pick([1, 1, 2, 3]);
+  const frames = [];
+
+  for (let frame = 0; frame < frameCount; frame++) {
+    const bytes = new Uint8Array(width * height * channels);
+
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = text ? (random.chance(0.45) ? random.pick([255, 255, 255, 128]) : 0) : random.int(256);
+    }
+
+    frames.push(Buffer.from(bytes).toString('base64'));
+  }
+
+  const bitmap = { width, height, channels, frames };
+
+  if (text) {
+    bitmap.letterStarts = [0, 6, 12, 18, 24].filter((start) => start < width);
+  } else if (frameCount > 1) {
+    bitmap.durations = frames.map(() => random.pick([40, 100, 250, 0, null]));
+  }
+
+  return bitmap;
+}
+
+// how a text or an image is shown, some of it left out like an effect of an older designer does
+function bitmapSettings(random, settings) {
+  random.maybe(settings, 'scroll', ['auto', 'left', 'right', 'up', 'down', 'none']);
+  random.maybe(settings, 'align', ['left', 'center', 'right']);
+  random.maybe(settings, 'offsetY', [0, 1, -2]);
+  random.maybe(settings, 'fit', ['contain', 'cover', 'stretch', 'pixels']);
+  random.maybe(settings, 'textColors', ['along', 'letters', 'one']);
+  random.maybe(settings, 'imageColors', ['own', 'palette']);
+}
+
+// The directions and shapes a pattern is given. The first patterns are given the ones there were with them (which
+// keeps their cases as they were), the others also the ones of the patterns which came later: the way to turn, the
+// paths of the orbit and the curves of the wave.
+const pixelDirectionsOf = (pattern) =>
+  firstPixelPatternNames.includes(pattern)
+    ? ['right', 'left', 'out', 'in', 'up', 'down']
+    : ['right', 'left', 'out', 'in', 'up', 'down', 'cw', 'ccw'];
+const pixelShapesOf = (pattern) =>
+  firstPixelPatternNames.includes(pattern)
+    ? ['circle', 'square', 'diamond', 'star', 'heart']
+    : ['circle', 'square', 'diamond', 'star', 'heart', 'figure8', 'line', 'wave', 'sine', 'triangle', 'sawtooth'];
+
+// palettes of a few colors: smooth and in steps, mirrored and wrapping, a color twice on the same place, unsorted
+const pixelPalettes = [
+  {
+    stops: [
+      { position: 0, color: '#000000' },
+      { position: 0.45, color: '#c21a00' },
+      { position: 0.68, color: '#ff7a00' },
+      { position: 1, color: '#fff5d6' },
+    ],
+  },
+  {
+    stops: [
+      { position: 0, color: '#ff0000' },
+      { position: 1 / 3, color: '#00ff00' },
+      { position: 2 / 3, color: '#0000ff' },
+      { position: 1, color: '#ff0000' },
+    ],
+    repeat: 'wrap',
+  },
+  {
+    stops: [
+      { position: 0, color: '#ff1d25' },
+      { position: 1, color: '#1e4bff' },
+    ],
+    between: 'steps',
+  },
+  {
+    stops: [
+      { position: 0.8, color: '#FFE14A' },
+      { position: 0.2, color: '#00d85a' },
+      { position: 0.5, color: '#ff2b2b' },
+      { position: 0.5, color: '#2c6bff' },
+    ],
+  },
+  {
+    stops: [
+      { position: 0, color: '#2a0845' },
+      { position: 0.55, color: '#e8407a' },
+      { position: 1, color: '#ffd76e' },
+    ],
+    between: 'steps',
+    repeat: 'wrap',
+  },
+];
+
+// where a pixel is: in a bar, in a matrix (also one wider than high), a fixture without pixels, or somewhere in a picture
+// of the stage
+function pixelContext(random) {
+  const grid = random.pick([
+    [12, 1],
+    [24, 1],
+    [8, 8],
+    [16, 16],
+    [5, 3],
+    [3, 7],
+    [1, 1],
+    [40, 9],
+  ]);
+  const [columns, rows] = grid;
+  const column = random.int(columns);
+  const row = random.int(rows);
+  const longest = Math.max(columns, rows);
+  const stage = columns === 40;
+
+  return {
+    x: stage ? random.next() : (column + 0.5) / columns,
+    y: stage ? random.next() : (row + 0.5) / rows,
+    column,
+    row,
+    columns,
+    rows,
+    aspectX: stage ? 1 : columns / longest,
+    aspectY: stage ? 0.25 : rows / longest,
+    seed: random.chance(0.5) ? 0 : random.int(2000) - 300,
+  };
+}
+
+function pixelPatterns() {
+  const random = randomSource(11);
+  const cases = [];
+  const cycles = [0, 0.25, 0.5, 0.999, 1, 2.5, -0.25, -3.75, 1234.5678];
+
+  for (const pattern of pixelPatternNames) {
+    for (let index = 0; index < 10; index++) {
+      const settings = {
+        pattern,
+        size: random.pick([0, 1, random.number(1), random.number(1)]),
+        softness: random.pick([0, 1, random.number(1), random.number(1)]),
+        direction: random.pick(pixelDirectionsOf(pattern)),
+        shape: random.pick(pixelShapesOf(pattern)),
+        bounce: random.chance(0.5),
+      };
+
+      if (pattern === 'text' || pattern === 'image') {
+        settings.bitmap = randomBitmap(random, pattern);
+        bitmapSettings(random, settings);
+      }
+
+      const input = { settings, palette: random.pick(pixelPalettes), samples: [] };
+
+      for (let sample = 0; sample < 20; sample++) {
+        input.samples.push({ cycle: random.chance(0.4) ? random.pick(cycles) : random.number(8) - 2, pixel: pixelContext(random) });
+      }
+
+      cases.push({ name: `${pattern} ${index}`, input });
+    }
+  }
+
+  // a pattern of a newer designer, and a palette without colors or with one which can't be read
+  cases.push({
+    name: 'a pattern of a newer designer',
+    input: {
+      settings: { pattern: 'fireworks', size: 0.5, softness: 0.5, direction: 'right', shape: 'circle', bounce: false },
+      palette: pixelPalettes[0],
+      samples: [{ cycle: 0.5, pixel: pixelContext(random) }],
+    },
+  });
+  // a picture which can't be read, one with less bytes than pixels and one of no size
+  const unreadable = (bitmap) => ({ pattern: 'image', size: 0.5, softness: 0, direction: 'right', shape: 'circle', bounce: false, bitmap });
+  cases.push({
+    name: 'pictures which can not be read',
+    input: {
+      settings: unreadable({ width: 3, height: 2, channels: 3, frames: ['!!!'] }),
+      palette: pixelPalettes[0],
+      samples: [0.1, 0.6].map((cycle) => ({ cycle, pixel: pixelContext(random) })),
+    },
+  });
+  cases.push({
+    name: 'a picture with less bytes than pixels',
+    input: {
+      settings: unreadable({ width: 4, height: 4, channels: 3, frames: [Buffer.from([255, 128, 0, 10]).toString('base64')] }),
+      palette: pixelPalettes[0],
+      samples: [0, 0.3, 0.7].map((cycle) => ({ cycle, pixel: pixelContext(random) })),
+    },
+  });
+  cases.push({
+    name: 'a picture of no size',
+    input: {
+      settings: { ...unreadable({ width: 0, height: 5, channels: 1, frames: [] }), pattern: 'text' },
+      palette: pixelPalettes[0],
+      samples: [{ cycle: 0.5, pixel: pixelContext(random) }],
+    },
+  });
+
+  cases.push({
+    name: 'a palette without colors',
+    input: {
+      settings: { pattern: 'flow', size: 0.5, softness: 0, direction: 'right', shape: 'circle', bounce: false },
+      palette: { stops: [] },
+      samples: [{ cycle: 0.5, pixel: pixelContext(random) }],
+    },
+  });
+  cases.push({
+    name: 'a palette with a color which cannot be read',
+    input: {
+      settings: { pattern: 'flow', size: 0.5, softness: 0, direction: 'right', shape: 'circle', bounce: false },
+      palette: {
+        stops: [
+          { position: 0, color: 'orange' },
+          { position: 1, color: '#fff' },
+        ],
+      },
+      samples: [0.1, 0.6].map((cycle) => ({ cycle, pixel: pixelContext(random) })),
+    },
+  });
+
+  return write(
+    'pixel-pattern.json',
+    'pixelPattern',
+    'The patterns of the pixel effects, through a palette, at pixels of bars, matrices and the stage',
+    cases
+  );
+}
+
+// The pixel effects on bars and matrices of all kinds: pixels given by their count and by their keys, a bar with a dimmer
+// of its own, pixels lit in thirds, groups of a matrix, RGBW pixels and a fixture without pixels. Each preset paints
+// one pattern with random settings, timing and palette over some of the fixtures (all of their pixels, or some),
+// blended with a color of its own.
+function channelValuesPixelEffects() {
+  const random = randomSource(12);
+  const bar = 'test/pixel-bar';
+  const band = 'chauvet-dj/colorband-pix';
+  const matrix = 'test/pixel-matrix';
+  const par = 'test/rgb-par';
+  const fixtures = [
+    { ...edgeFixture('bar-1', bar, '9ch', 0), dmxFirstChannel: 0 },
+    { ...edgeFixture('bar-2', bar, '10ch', 0), dmxFirstChannel: 16 },
+    { ...edgeFixture('band-thirds', band, '9ch', 0), dmxFirstChannel: 32 },
+    { ...edgeFixture('band', band, '36ch', 0), dmxFirstChannel: 48 },
+    { ...edgeFixture('matrix', matrix, '36ch', 0), dmxFirstChannel: 96 },
+    { ...edgeFixture('matrix-rgbw', matrix, '48ch', 0), dmxFirstChannel: 144 },
+    { ...edgeFixture('matrix-groups', matrix, '6ch', 0), dmxFirstChannel: 200 },
+    { ...edgeFixture('par', par, '6ch', 0), dmxFirstChannel: 216 },
+  ];
+  const presets = [];
+
+  for (const pattern of pixelPatternNames) {
+    for (let index = 0; index < 3; index++) {
+      const uuid = `${pattern}-${index}`;
+      const effect = { type: 'pixel', uuid: uuid + '-effect', pattern, capabilities: [], channels: [] };
+      random.maybe(effect, 'size', [0, 0.2, 0.5, 1, random.number(1)]);
+      random.maybe(effect, 'softness', [0, 0.5, 1, random.number(1)]);
+      random.maybe(effect, 'direction', pixelDirectionsOf(pattern));
+      random.maybe(effect, 'shape', pixelShapesOf(pattern));
+      random.maybe(effect, 'bounce', [true, false]);
+      random.maybe(effect, 'mirror', [true, false, false]);
+      random.maybe(effect, 'seed', [1, 2, random.int(5000)]);
+      random.maybe(effect, 'palette', [{ ref: 'preset' }, ...pixelPalettes]);
+      random.maybe(effect, 'blend', ['replace', 'replace', 'mask', 'add', 'max']);
+      random.maybe(effect, 'lengthMode', ['millis', 'millis', 'beats']);
+      random.maybe(effect, 'lengthMillis', [500, 1000, 2500, 4000]);
+      random.maybe(effect, 'lengthBeats', [1, 2, 4]);
+      random.maybe(effect, 'phaseMillis', [0, 250, random.number(1000)]);
+      random.maybe(effect, 'phasingMode', ['millis', 'beats', 'spread']);
+      random.maybe(effect, 'phasingMillis', [0, 100, -250]);
+      random.maybe(effect, 'phasingBeats', [0, 0.5]);
+      random.maybe(effect, 'phasingCycles', [1, 0.5, -1, 2]);
+      random.maybe(effect, 'runMode', ['infinite', 'infinite', 'cycles', 'duration']);
+      random.maybe(effect, 'runCycles', [1, 2]);
+      random.maybe(effect, 'runDurationMillis', [700, 1500]);
+      random.maybe(effect, 'endMode', ['hold', 'base']);
+      random.maybe(effect, 'visible', [true, true, true, false], 0.3);
+
+      if (pattern === 'text' || pattern === 'image') {
+        effect.bitmap = randomBitmap(random, pattern);
+        bitmapSettings(random, effect);
+      }
+
+      // all of the pixels of some fixtures, a few pixels of others
+      const presetFixturesOfPreset = [];
+
+      for (const fixture of fixtures) {
+        const entries = presetFixtures(fixture.uuid, libraryProfile(fixture.profileUuid));
+
+        if (random.chance(0.6)) {
+          presetFixturesOfPreset.push(...entries);
+        } else if (random.chance(0.4)) {
+          presetFixturesOfPreset.push(...entries.filter(() => random.chance(0.5)));
+        }
+      }
+
+      const values = {
+        fixtureCapabilityValues: [
+          capability('Intensity', random.pick([1, 0.5])),
+          ...rgb(random.number(1), random.number(1), random.number(1)),
+        ],
+      };
+      const preset = { ...edgePreset(uuid, presetFixturesOfPreset, values), effects: [effect] };
+
+      // a second step closing the effect halfway, or completely
+      if (random.chance(0.3)) {
+        preset.steps.push(
+          step(uuid + '-closing', 1000, values, { effectAmounts: [{ effectUuid: effect.uuid, amount: random.pick([0, 0.5]) }] })
+        );
+        preset.stepsLoop = true;
+      }
+
+      presets.push(preset);
+    }
+  }
+
+  const profiles = [bar, band, matrix, par];
+  const sceneOf = (preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] });
+  const times = [0, 250, 777, 1500, 2999, 5000, 12345.678];
+
+  // played on their own, where an effect which stops repeats its run
+  const cases = presets.map((preset) => ({
+    name: preset.uuid,
+    input: {
+      project: edgeProject(profiles, fixtures, [preset], [sceneOf(preset)]),
+      runs: previewScenes([preset.uuid]).map((run) => ({ ...run, times })),
+    },
+  }));
+
+  // and on a timeline, where an effect runs once from the start of its clip on, on the tempo of the composition
+  const played = presets.filter((preset, index) => index % 3 === 0);
+  const timeline = edgeProject(profiles, fixtures, played, played.map(sceneOf));
+  timeline.compositions.push({
+    uuid: 'song',
+    name: 'Song',
+    beatsPerMinute: 128,
+    tracks: [{ uuid: 'track', name: 'Track' }],
+    scenePlaybackRegions: played.map((preset, index) => ({
+      sceneUuid: preset.uuid,
+      startMillis: index * 3000,
+      endMillis: index * 3000 + 2900,
+      trackUuid: 'track',
+    })),
+  });
+  timeline.selectedCompositionUuid = 'song';
+
+  cases.push({
+    name: 'on the timeline',
+    input: {
+      project: timeline,
+      runs: [{ preview: { mode: 'timeline', composition: 'Song' }, times: [0, 499, 1250, 2950, 3100, 6500, 9001.5, 14000, 26500] }],
+    },
+  });
+
+  // A pixel effect in the shades of the color of its preset, or blended with it, follows the color all the presets put
+  // on the pixels: one above it as well. A pixel effect in colors of its own of a preset above covers it.
+  const barParts = fixtures
+    .filter((fixture) => fixture.uuid === 'bar-1')
+    .flatMap((fixture) => presetFixtures(fixture.uuid, libraryProfile(bar)));
+  const chase = (uuid, extra = {}) => ({
+    type: 'pixel',
+    uuid,
+    pattern: 'chase',
+    size: 0.5,
+    softness: 0.5,
+    lengthMillis: 2000,
+    capabilities: [],
+    channels: [],
+    ...extra,
+  });
+  const layered = [
+    edgePreset('orange', barParts, { fixtureCapabilityValues: rgb(1, 0.5, 0) }),
+    edgePreset('blue', barParts, { fixtureCapabilityValues: rgb(0, 0, 1) }),
+    { ...edgePreset('shades', barParts, {}), effects: [chase('shades', { palette: { ref: 'preset' } })] },
+    { ...edgePreset('own-colors', barParts, {}), effects: [chase('own-colors', { palette: pixelPalettes[1] })] },
+    { ...edgePreset('added', barParts, {}), effects: [chase('added', { palette: pixelPalettes[1], blend: 'add' })] },
+  ];
+  const layeredScenes = [
+    { uuid: 'shades-under-orange', presetUuids: ['orange', 'shades', 'blue'] },
+    { uuid: 'shades-covered', presetUuids: ['own-colors', 'orange', 'shades'] },
+    { uuid: 'added-under-orange', presetUuids: ['orange', 'added'] },
+  ].map((scene) => ({ ...scene, name: scene.uuid }));
+
+  cases.push({
+    name: 'in the colors of the presets above and below them',
+    input: {
+      project: edgeProject(
+        [bar],
+        fixtures.filter((fixture) => fixture.uuid === 'bar-1'),
+        layered,
+        layeredScenes
+      ),
+      runs: layeredScenes.map((scene) => ({ preview: { mode: 'scenes', scenes: [scene.uuid] }, times: [0, 400, 900] })),
+    },
+  });
+
+  return write(
+    'channel-values-pixel-effects.json',
+    'channelValues',
+    'Pixel effects on bars, matrices and their groups, alone and on a timeline',
+    cases
+  );
+}
+
+// ---- pixel effects across the stage, and on white LEDs ------------------------------------------
+
+// A rig of bars and matrices hanging in front, standing on the floor, at the back and placed by hand (turned on all of
+// their axes), with a par and the thirds of a bar among them. Each preset spreads a pattern across the stage, seen
+// from the front or from above, over all of the fixtures or some of them, or paints it on each fixture with the white
+// part of its light on the white LEDs.
+function channelValuesPixelStage() {
+  const random = randomSource(13);
+  const bar = 'test/pixel-bar';
+  const band = 'chauvet-dj/colorband-pix';
+  const matrix = 'test/pixel-matrix';
+  const par = 'test/rgb-par';
+  // a bar of four RGB pixels, as large as the fixture library gives some fixtures: in fractions of millimeters
+  const decimalBar = {
+    uuid: 'decimal-bar',
+    name: 'Decimal bar',
+    matrix: { pixelCount: [4, 1, 1] },
+    physical: { dimensions: [1000.5, 66.8, 82.3] },
+    templateChannels: {
+      'Red $pixelKey': { capability: { type: 'ColorIntensity', color: 'Red' } },
+      'Green $pixelKey': { capability: { type: 'ColorIntensity', color: 'Green' } },
+      'Blue $pixelKey': { capability: { type: 'ColorIntensity', color: 'Blue' } },
+    },
+    modes: [
+      {
+        name: '12-channel',
+        shortName: '12ch',
+        channels: [
+          {
+            insert: 'matrixChannels',
+            repeatFor: 'eachPixelXYZ',
+            channelOrder: 'perPixel',
+            templateChannels: ['Red $pixelKey', 'Green $pixelKey', 'Blue $pixelKey'],
+          },
+        ],
+      },
+    ],
+  };
+  const placed = (fixture, positioning, extra = {}) => ({ ...fixture, positioning, ...extra });
+  const fixtures = [
+    placed({ ...edgeFixture('band-left', band, '36ch', 0), dmxFirstChannel: 0 }, 'topFront'),
+    placed({ ...edgeFixture('band-right', band, '36ch', 0), dmxFirstChannel: 36 }, 'topFront'),
+    placed({ ...edgeFixture('floor-bar', bar, '10ch', 0), dmxFirstChannel: 72 }, 'bottomFront'),
+    placed({ ...edgeFixture('back-matrix', matrix, '48ch', 0), dmxFirstChannel: 84 }, 'topBack'),
+    placed({ ...edgeFixture('floor-matrix', matrix, '36ch', 0), dmxFirstChannel: 132 }, 'bottomBack'),
+    placed({ ...edgeFixture('turned', bar, '9ch', 0), dmxFirstChannel: 170 }, 'manual', {
+      positionX: -120,
+      positionY: 200,
+      positionZ: 50,
+      rotationX: 15,
+      rotationY: 30,
+      rotationZ: 90,
+    }),
+    placed({ ...edgeFixture('thirds', band, '9ch', 0), dmxFirstChannel: 180 }, 'bottomFront'),
+    placed({ ...edgeFixture('decimal-bar', 'decimal-bar', '12ch', 0), dmxFirstChannel: 190 }, 'topFront'),
+    placed({ ...edgeFixture('par', par, '6ch', 0), dmxFirstChannel: 300 }, 'topFront'),
+  ];
+  const presets = [];
+
+  for (let index = 0; index < 24; index++) {
+    const uuid = `stage-${index}`;
+    // (the patterns there were when these cases were made, so they stay as they were)
+    const pattern = random.pick(pixelPatternNames.filter((name) => !['text', 'image', 'meter', 'scope'].includes(name)));
+    const effect = {
+      type: 'pixel',
+      uuid: uuid + '-effect',
+      pattern,
+      spread: index < 18 ? 'stage' : 'fixture',
+      view: random.pick(['front', 'front', 'top']),
+      whiteLed: random.chance(0.4),
+      capabilities: [],
+      channels: [],
+    };
+    random.maybe(effect, 'size', [0, 0.3, 1, random.number(1)]);
+    random.maybe(effect, 'softness', [0, 0.5, random.number(1)]);
+    random.maybe(effect, 'direction', pixelDirectionsOf(pattern));
+    random.maybe(effect, 'shape', pixelShapesOf(pattern));
+    random.maybe(effect, 'mirror', [true, false, false]);
+    random.maybe(effect, 'seed', [1, random.int(5000)]);
+    random.maybe(effect, 'palette', [{ ref: 'preset' }, ...pixelPalettes]);
+    random.maybe(effect, 'blend', ['replace', 'replace', 'mask', 'add', 'max']);
+    random.maybe(effect, 'lengthMillis', [1000, 2500]);
+    random.maybe(effect, 'phasingMillis', [0, 0, 150]);
+
+    // all of the fixtures, or some of them
+    const presetFixturesOfPreset = fixtures
+      .filter(() => index % 3 === 0 || random.chance(0.6))
+      .flatMap((fixture) =>
+        presetFixtures(fixture.uuid, fixture.profileUuid === 'decimal-bar' ? decimalBar : libraryProfile(fixture.profileUuid))
+      );
+    const values = {
+      fixtureCapabilityValues: [
+        capability('Intensity', 1),
+        ...rgb(random.number(1), random.number(1), random.number(1)),
+        capability('ColorIntensity', random.number(1), { color: 'White' }),
+      ],
+    };
+
+    presets.push({ ...edgePreset(uuid, presetFixturesOfPreset, values), effects: [effect] });
+  }
+
+  const times = [0, 333, 1250, 4321.5];
+  const cases = presets.map((preset, index) => {
+    const project = {
+      version: 11,
+      fixtureProfiles: [...[bar, band, matrix, par].map((name) => ({ $profile: name })), decimalBar],
+      fixtures,
+      presetFixtures: fixtures.flatMap((fixture) =>
+        presetFixtures(fixture.uuid, fixture.profileUuid === 'decimal-bar' ? decimalBar : libraryProfile(fixture.profileUuid))
+      ),
+      presets: [preset],
+      scenes: [{ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }],
+      compositions: [],
+    };
+
+    // a stage of another size moves the fixtures spread over it
+    if (index % 4 === 1) {
+      project.stageWidthCm = 900;
+      project.stageDepthCm = 450;
+    }
+
+    return {
+      name: `${preset.uuid} ${preset.effects[0].pattern} ${preset.effects[0].spread} ${preset.effects[0].view}`,
+      input: { project, runs: previewScenes([preset.uuid]).map((run) => ({ ...run, times })) },
+    };
+  });
+
+  return write(
+    'channel-values-pixel-stage.json',
+    'channelValues',
+    'Pixel effects spread across the stage, seen from the front and from above, and on the white LEDs of the pixels',
+    cases
+  );
+}
+
+// ---- pixel effects following the audio -----------------------------------------------------------
+
+// A recorded analysis of 5 seconds of audio (see PixelAudio): a kick on each beat at 120 bpm, a hi-hat between them,
+// mids moving about and a break of silence in the middle, each frame its RMS, peak, bass, mids, highs and 16 bands in
+// dB, rounded to a hundredth like the analyses
+function recordedAudio(random) {
+  const frames = [];
+
+  for (let index = 0; index < 250; index++) {
+    const silent = index >= 120 && index < 160;
+    const sinceKick = (index % 25) / 25;
+    const sinceHat = ((index + 12) % 25) / 25;
+    const bass = silent ? -100 : -50 + 46 * (1 - sinceKick) ** 3 + random.number(3);
+    const mids = silent ? -100 : -40 + random.number(25);
+    const highs = silent ? -100 : -55 + 40 * (1 - sinceHat) ** 6 + random.number(4);
+    const rms = silent ? -100 : Math.max(bass, mids, highs) - 3;
+    const frame = [rms, silent ? -100 : rms + 5, bass, mids, highs];
+
+    for (let band = 0; band < 16; band++) {
+      frame.push(silent ? -100 : (band < 4 ? bass : band < 11 ? mids : highs) - random.number(12));
+    }
+
+    frames.push(frame.map((db) => Math.round(db * 100) / 100));
+  }
+
+  return { frames };
+}
+
+// Bars, a matrix and a par following the recorded audio: the level meter (with the columns of the matrix as bands),
+// the wave of the audio and patterns following it with their brightness or their size, in each band, with gains,
+// floors, attacks and releases. Sampled while it plays, in its silence and after its end.
+function channelValuesPixelAudio() {
+  const random = randomSource(14);
+  const audio = recordedAudio(random);
+  const bar = 'test/pixel-bar';
+  const matrix = 'test/pixel-matrix';
+  const par = 'test/rgb-par';
+  const fixtures = [
+    { ...edgeFixture('bar', bar, '9ch', 0), dmxFirstChannel: 0 },
+    { ...edgeFixture('matrix', matrix, '36ch', 0), dmxFirstChannel: 16 },
+    { ...edgeFixture('par', par, '6ch', 0), dmxFirstChannel: 60 },
+  ];
+  const patterns = ['meter', 'meter', 'scope', 'scope', 'chase', 'plasma', 'sparkle', 'flow', 'ripple', 'meter'];
+  const cases = [];
+
+  patterns.forEach((pattern, index) => {
+    const uuid = `audio-${index}`;
+    const effect = {
+      type: 'pixel',
+      uuid: uuid + '-effect',
+      pattern,
+      audioSource: index === patterns.length - 1 ? 'off' : 'composition',
+      capabilities: [],
+      channels: [],
+    };
+    random.maybe(effect, 'audioBand', ['full', 'bass', 'mid', 'high']);
+    random.maybe(effect, 'audioGainDb', [0, 6, -10]);
+    random.maybe(effect, 'audioFloorDb', [-60, -40, -80]);
+    random.maybe(effect, 'audioAttackMillis', [0, 20, 100]);
+    random.maybe(effect, 'audioReleaseMillis', [0, 300, 1000]);
+    random.maybe(effect, 'audioFollows', ['brightness', 'size']);
+    random.maybe(effect, 'size', [0, 0.4, 1]);
+    random.maybe(effect, 'direction', ['right', 'left', 'up']);
+    random.maybe(effect, 'palette', [{ ref: 'preset' }, ...pixelPalettes]);
+    random.maybe(effect, 'lengthMillis', [1000, 2000]);
+
+    const preset = {
+      ...edgePreset(
+        uuid,
+        fixtures.flatMap((fixture) => presetFixtures(fixture.uuid, libraryProfile(fixture.profileUuid))),
+        { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 0.5, 0.2)] }
+      ),
+      effects: [effect],
+    };
+
+    cases.push({
+      name: `${uuid} ${pattern} following ${effect.audioSource === 'off' ? 'no audio' : effect.audioBand || 'full'}`,
+      input: {
+        project: edgeProject([bar, matrix, par], fixtures, [preset], [{ uuid, name: uuid, presetUuids: [uuid] }]),
+        runs: previewScenes([uuid]).map((run) => ({ ...run, times: [0, 19.9, 260, 1000.5, 2450, 2900, 3300, 4990, 6200] })),
+        audio,
+      },
+    });
+  });
+
+  // patterns whose size follows the audio with everything else of them set: a shape, a comet bouncing back, a text
+  // and an image with the way they are shown
+  const sized = [
+    { pattern: 'shapes', shape: 'star', direction: 'out', softness: 0.3 },
+    { pattern: 'comet', bounce: true, direction: 'left' },
+    { pattern: 'text', bitmap: randomBitmap(random, 'text'), scroll: 'right', align: 'left', offsetY: 1, textColors: 'letters' },
+    { pattern: 'image', bitmap: randomBitmap(random, 'image'), scroll: 'none', fit: 'cover', imageColors: 'palette' },
+  ];
+
+  sized.forEach((settings, index) => {
+    const uuid = `audio-sized-${index}`;
+    const effect = {
+      type: 'pixel',
+      uuid: uuid + '-effect',
+      size: 0.8,
+      audioSource: 'composition',
+      audioFollows: 'size',
+      palette: pixelPalettes[1],
+      lengthMillis: 2000,
+      capabilities: [],
+      channels: [],
+      ...settings,
+    };
+    const preset = {
+      ...edgePreset(
+        uuid,
+        fixtures.flatMap((fixture) => presetFixtures(fixture.uuid, libraryProfile(fixture.profileUuid))),
+        { fixtureCapabilityValues: [capability('Intensity', 1)] }
+      ),
+      effects: [effect],
+    };
+
+    cases.push({
+      name: `${uuid} ${settings.pattern} with its size following the audio`,
+      input: {
+        project: edgeProject([bar, matrix, par], fixtures, [preset], [{ uuid, name: uuid, presetUuids: [uuid] }]),
+        runs: previewScenes([uuid]).map((run) => ({ ...run, times: [0, 260, 1000.5, 2450, 3300, 4990] })),
+        audio,
+      },
+    });
+  });
+
+  return write(
+    'channel-values-pixel-audio.json',
+    'channelValues',
+    'Pixel effects following a recorded analysis of audio: level meters, waves and patterns following its bands',
+    cases
+  );
+}
+
+// ---- the dimmers of the fixtures lighting in colors, at full -----------------------------------
+
+// A wash of LEDs with a dimmer which starts at 20 % by its profile, and a wash mixing its colors with filters, without
+// a color wheel: neither gets its dimmer opened
+const startingWash = {
+  uuid: 'starting-wash',
+  name: 'Starting wash',
+  availableChannels: {
+    Dimmer: { defaultValue: '20%', capability: { type: 'Intensity' } },
+    Red: { capability: { type: 'ColorIntensity', color: 'Red' } },
+    Green: { capability: { type: 'ColorIntensity', color: 'Green' } },
+    Blue: { capability: { type: 'ColorIntensity', color: 'Blue' } },
+  },
+  modes: [{ name: '4-channel', shortName: '4ch', channels: ['Dimmer', 'Red', 'Green', 'Blue'] }],
+};
+
+const filterWash = {
+  uuid: 'filter-wash',
+  name: 'Filter wash',
+  availableChannels: {
+    Dimmer: { capability: { type: 'Intensity' } },
+    Cyan: { capability: { type: 'ColorIntensity', color: 'Cyan' } },
+    Magenta: { capability: { type: 'ColorIntensity', color: 'Magenta' } },
+    Yellow: { capability: { type: 'ColorIntensity', color: 'Yellow' } },
+  },
+  modes: [{ name: '4-channel', shortName: '4ch', channels: ['Dimmer', 'Cyan', 'Magenta', 'Yellow'] }],
+};
+
+// Each kind of fixture given a color only, in a current project (where the dimmers of the fixtures lighting in colors
+// only start at full) and in one of before (where they stay off): an RGB par, a par sharing its dimmer with a strobe,
+// a bar of pixels with a master dimmer, a wash starting its dimmer by its profile, a moving head with a color wheel, a
+// spot mixing with filters (and a wheel), a wash mixing with filters alone and a plain dimmer
+function channelValuesColorDimmers() {
+  const fixtures = [
+    edgeFixture('par', 'test/rgb-par', '6ch', 0),
+    edgeFixture('strobe-par', 'test/strobe-par', '8ch', 1),
+    edgeFixture('bar', 'test/pixel-bar', '10ch', 2),
+    edgeFixture('starting-wash', 'starting-wash', '4ch', 3),
+    edgeFixture('head', 'test/moving-head', '6ch', 4),
+    edgeFixture('cmy-spot', 'test/cmy-spot', '6ch', 5),
+    edgeFixture('filter-wash', 'filter-wash', '4ch', 6),
+    edgeFixture('dimmer', 'dimmer', '1ch', 7),
+  ];
+  const profiles = [
+    { $profile: 'test/rgb-par' },
+    { $profile: 'test/strobe-par' },
+    { $profile: 'test/pixel-bar' },
+    startingWash,
+    { $profile: 'test/moving-head' },
+    { $profile: 'test/cmy-spot' },
+    filterWash,
+    dimmerProfile,
+  ];
+  const libraryProfileOf = (uuid) => profiles.find((profile) => profile.uuid === uuid) || libraryProfile(uuid);
+  const allParts = fixtures.flatMap((fixture) => presetFixtures(fixture.uuid, libraryProfileOf(fixture.profileUuid)));
+  const colored = edgePreset('colored', allParts, { fixtureCapabilityValues: rgb(1, 0.5, 0) });
+  const dimmed = edgePreset('dimmed', allParts, { fixtureCapabilityValues: [capability('Intensity', 0.4), ...rgb(0, 0, 1)] });
+  const pixelEffect = {
+    ...edgePreset('pixels', allParts, { fixtureCapabilityValues: rgb(0, 1, 0) }),
+    effects: [
+      { type: 'pixel', uuid: 'chase', pattern: 'chase', size: 0.5, softness: 0, lengthMillis: 1000, capabilities: [], channels: [] },
+    ],
+  };
+  const project = (atFull, presets, scenes) => ({
+    version: 11,
+    colorDimmersAtFull: atFull,
+    fixtureProfiles: profiles,
+    fixtures,
+    presetFixtures: allParts,
+    presets,
+    scenes,
+    compositions: [],
+  });
+  const scene = (uuid, presetUuids, extra = {}) => ({ uuid, name: uuid, presetUuids, ...extra });
+  const cases = [];
+
+  for (const atFull of [true, false]) {
+    const when = atFull ? '' : ', in a project keeping them off';
+
+    cases.push({
+      name: 'nothing playing' + when,
+      input: { project: project(atFull, [colored], [scene('quiet', [])]), runs: previewScenes(['quiet']) },
+    });
+
+    cases.push({
+      name: 'a color alone' + when,
+      input: { project: project(atFull, [colored], [scene('colored', ['colored'])]), runs: previewScenes(['colored']) },
+    });
+
+    // fading in over the dimmers at full, and over a preset dimming them
+    cases.push({
+      name: 'a color fading in, and a dimmed color below it' + when,
+      input: {
+        project: project(atFull, [colored, dimmed], [scene('colored', ['colored'], { dimmer: 0.5 }), scene('dimmed', ['dimmed'])]),
+        runs: [...previewScenes(['colored']), ...previewScenes(['colored', 'dimmed'])],
+      },
+    });
+
+    cases.push({
+      name: 'a pixel effect' + when,
+      input: {
+        project: project(atFull, [pixelEffect], [scene('pixels', ['pixels'])]),
+        runs: previewScenes(['pixels']).map((run) => ({ ...run, times: [0, 250, 600] })),
+      },
+    });
+  }
+
+  return write(
+    'channel-values-color-dimmers.json',
+    'channelValues',
+    'The dimmers of the fixtures lighting in colors only, at full where their profiles do not say otherwise',
+    cases
+  );
+}
+
+// ---- pixel effects on pixels lighting in white only ------------------------------------------------
+
+// A matrix of white LEDs, each pixel a dimmer of its own (like the Cameo Flash Matrix 250): alone and next to a master
+// dimmer and a strobe, with a bar of RGB pixels and a moving head (a dimmer without pixels, which the effects leave to
+// the preset). Each preset paints a pattern over them, on each fixture or across the stage, blended in any way, with
+// the dimmer of the preset at full, dimmed, off or not set, fading in, and closing the effect halfway with a step.
+function channelValuesPixelWhite() {
+  const random = randomSource(15);
+  const white = 'test/white-matrix';
+  const bar = 'test/pixel-bar';
+  const head = 'test/moving-head';
+  const fixtures = [
+    { ...edgeFixture('white', white, '6ch', 0), dmxFirstChannel: 0 },
+    { ...edgeFixture('white-master', white, '8ch', 0), dmxFirstChannel: 8 },
+    { ...edgeFixture('bar', bar, '9ch', 0), dmxFirstChannel: 16 },
+    { ...edgeFixture('head', head, '6ch', 0), dmxFirstChannel: 32 },
+  ];
+  const patterns = pixelPatternNames.filter((name) => !['meter', 'scope'].includes(name));
+  const presets = [];
+
+  for (let index = 0; index < 24; index++) {
+    const uuid = `white-${index}`;
+    const pattern = index < patterns.length ? patterns[index] : random.pick(patterns);
+    const effect = {
+      type: 'pixel',
+      uuid: uuid + '-effect',
+      pattern,
+      spread: index % 3 === 1 ? 'stage' : 'fixture',
+      capabilities: [],
+      channels: [],
+    };
+    random.maybe(effect, 'view', ['front', 'top']);
+    random.maybe(effect, 'size', [0, 0.3, 1, random.number(1)]);
+    random.maybe(effect, 'softness', [0, 0.5, random.number(1)]);
+    random.maybe(effect, 'direction', pixelDirectionsOf(pattern));
+    random.maybe(effect, 'shape', pixelShapesOf(pattern));
+    random.maybe(effect, 'mirror', [true, false, false]);
+    random.maybe(effect, 'seed', [1, random.int(5000)]);
+    random.maybe(effect, 'palette', [{ ref: 'preset' }, ...pixelPalettes]);
+    // a white LED at full lights all of its light on its own: added to or the brightest of both leave it as it is
+    random.maybe(effect, 'blend', ['replace', 'replace', 'mask', 'mask', 'add', 'max']);
+    random.maybe(effect, 'whiteLed', [true, false], 0.3);
+    random.maybe(effect, 'lengthMillis', [1000, 2500]);
+    random.maybe(effect, 'phasingMode', ['millis', 'spread']);
+    random.maybe(effect, 'phasingMillis', [0, 150]);
+
+    if (pattern === 'text' || pattern === 'image') {
+      effect.bitmap = randomBitmap(random, pattern);
+      bitmapSettings(random, effect);
+    }
+
+    // all of the pixels of some fixtures (with their general channels or without), a few pixels of others
+    const presetFixturesOfPreset = [];
+
+    for (const fixture of fixtures) {
+      const entries = presetFixtures(fixture.uuid, libraryProfile(fixture.profileUuid));
+
+      if (fixture.uuid === 'white' || random.chance(0.6)) {
+        presetFixturesOfPreset.push(...entries.filter((entry) => entry.pixelKey || random.chance(0.7)));
+      } else if (random.chance(0.4)) {
+        presetFixturesOfPreset.push(...entries.filter(() => random.chance(0.5)));
+      }
+    }
+
+    // the dimmer at full, dimmed, off or not set at all
+    const dimmer = random.pick([1, 1, 0.5, 0.5, 0.2, 0, undefined]);
+    const values = {
+      fixtureCapabilityValues: [
+        ...(dimmer === undefined ? [] : [capability('Intensity', dimmer)]),
+        ...rgb(random.number(1), random.number(1), random.number(1)),
+      ],
+    };
+    const preset = { ...edgePreset(uuid, presetFixturesOfPreset, values), effects: [effect] };
+    random.maybe(preset, 'fadeInMillis', [0, 1000], 0.4);
+
+    // a second step closing the effect halfway, or completely
+    if (random.chance(0.3)) {
+      preset.steps.push(
+        step(uuid + '-closing', 1000, values, { effectAmounts: [{ effectUuid: effect.uuid, amount: random.pick([0, 0.5]) }] })
+      );
+      preset.stepsLoop = true;
+    }
+
+    presets.push(preset);
+  }
+
+  const profiles = [white, bar, head];
+  const times = [0, 250, 777, 1500, 2999, 5000];
+  const cases = presets.map((preset) => ({
+    name: `${preset.uuid} ${preset.effects[0].pattern} ${preset.effects[0].spread} ${preset.effects[0].blend || 'replace'}`,
+    input: {
+      project: edgeProject(profiles, fixtures, [preset], [{ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }]),
+      runs: previewScenes([preset.uuid]).map((run) => ({ ...run, times })),
+    },
+  }));
+
+  return write(
+    'channel-values-pixel-white.json',
+    'channelValues',
+    'Pixel effects on pixels lighting in white only, with a dimmer of their own each, next to a master dimmer',
+    cases
+  );
+}
+
+// ---- fans: values, gradients of colors and effects fanned out over the fixtures ---------------
+
+// Values fanned out over the fixtures by their place in the order of the preset or on the stage: a dimmer from the
+// first to the last fixture, a zoom from the middle out to both ends, a gradient of colors spanned over washes, a wash
+// mixing its colors with filters, a beam approximating them on its color wheel and the pixels of a bar (each of them in
+// a place of its own); positions of moving heads fanned from the middle; fans travelling from one step into the next;
+// curves and movements fanned out; a pattern of the pixel effects standing still
+function channelValuesFans() {
+  const cases = [];
+  const rgbPar = 'test/rgb-par';
+  const cmySpot = 'test/cmy-spot';
+  const beam = 'test/beam';
+  const bar = 'test/pixel-bar';
+  const wideMover = 'test/wide-mover';
+  const movingHead = 'test/moving-head';
+  const fan = (type, stops, extra = {}) => ({
+    type,
+    valuePercentage: (Math.min(...stops.map((stop) => stop[1])) + Math.max(...stops.map((stop) => stop[1]))) / 2,
+    fan: stops.map(([position, valuePercentage]) => ({ position, valuePercentage })),
+    ...extra,
+  });
+  const gradient = (stops) => [
+    fan(
+      'ColorIntensity',
+      stops.map(([position, color]) => [position, color[0]]),
+      { color: 'Red' }
+    ),
+    fan(
+      'ColorIntensity',
+      stops.map(([position, color]) => [position, color[1]]),
+      { color: 'Green' }
+    ),
+    fan(
+      'ColorIntensity',
+      stops.map(([position, color]) => [position, color[2]]),
+      { color: 'Blue' }
+    ),
+  ];
+  const rainbow = gradient([
+    [0, [1, 0, 0]],
+    [0.5, [0, 1, 0]],
+    [1, [0, 0, 1]],
+  ]);
+
+  const washes = [
+    edgeFixture('par-1', rgbPar, '6ch', 0),
+    edgeFixture('par-2', rgbPar, '6ch', 1),
+    edgeFixture('cmy', cmySpot, '6ch', 2),
+    edgeFixture('beam', beam, '11ch', 3),
+    edgeFixture('bar', bar, '9ch', 4),
+    edgeFixture('par-3', rgbPar, '6ch', 5),
+  ];
+  const all = washes.flatMap((fixture) => presetFixtures(fixture.uuid, libraryProfile(fixture.profileUuid)));
+  const reversed = all.slice().reverse();
+  const fanPresets = [
+    edgePreset('dimmer', all, {
+      fixtureCapabilityValues: [
+        fan('Intensity', [
+          [0, 0.2],
+          [1, 1],
+        ]),
+      ],
+    }),
+    edgePreset('zoom', all, {
+      fixtureCapabilityValues: [
+        capability('Intensity', 1),
+        fan('Zoom', [
+          [0, 1],
+          [0.5, 0],
+          [1, 1],
+        ]),
+      ],
+    }),
+    edgePreset('rainbow', all, { fixtureCapabilityValues: [capability('Intensity', 1), ...rainbow] }),
+    // over the stage from the left to the right, whatever order the preset puts the fixtures in
+    {
+      ...edgePreset('rainbow-stage', reversed, { fixtureCapabilityValues: [capability('Intensity', 1), ...rainbow] }),
+      fanOrder: 'left-right',
+    },
+    // all the fixtures hang at the same height: none of them can be told apart, all of them are in the middle
+    { ...edgePreset('rainbow-height', all, { fixtureCapabilityValues: [capability('Intensity', 1), ...rainbow] }), fanOrder: 'bottom-top' },
+    // a fan of the preset in its own order on top of a color of the step, a later one winning
+    edgePreset('later', all, {
+      fixtureCapabilityValues: [
+        ...rgb(1, 1, 1),
+        fan(
+          'ColorIntensity',
+          [
+            [0, 0],
+            [1, 1],
+          ],
+          { color: 'Green' }
+        ),
+        capability('Intensity', 1),
+      ],
+    }),
+  ];
+
+  cases.push({
+    name: 'values and gradients of colors fanned out over the fixtures, in the order of the preset and on the stage',
+    input: {
+      project: edgeProject(
+        [rgbPar, cmySpot, beam, bar],
+        washes,
+        fanPresets,
+        fanPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: fanPresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  // Fixtures placed by hand: in the front and at the back, low and high. Fanned from the front to the back and from the
+  // bottom to the top.
+  const placed = [
+    { ...edgeFixture('front-low', rgbPar, '6ch', 0), positioning: 'manual', positionX: -200, positionY: 50, positionZ: 300 },
+    { ...edgeFixture('back-high', rgbPar, '6ch', 1), positioning: 'manual', positionX: 0, positionY: 400, positionZ: -300 },
+    { ...edgeFixture('middle', rgbPar, '6ch', 2), positioning: 'manual', positionX: 200, positionY: 150, positionZ: 0 },
+    { ...edgeFixture('floor', rgbPar, '6ch', 3), positioning: 'bottomBack' },
+  ];
+  const placedFixtures = placed.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const placedPresets = ['front-back', 'bottom-top'].map((fanOrder) => ({
+    ...edgePreset(fanOrder, placedFixtures, {
+      fixtureCapabilityValues: [
+        fan('Intensity', [
+          [0, 0],
+          [1, 1],
+        ]),
+        ...gradient([
+          [0, [1, 0.5, 0]],
+          [1, [0, 0.5, 1]],
+        ]),
+      ],
+    }),
+    fanOrder,
+  }));
+
+  cases.push({
+    name: 'gradients fanned from the front to the back and from the bottom to the top of the stage',
+    input: {
+      project: edgeProject(
+        [rgbPar],
+        placed,
+        placedPresets,
+        placedPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: placedPresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  // Moving heads fanned from the middle out to both ends, mirrored as well, and across the stage
+  const heads = [
+    edgeFixture('wide-1', wideMover, '5ch', 0),
+    edgeFixture('wide-2', wideMover, '5ch', 1),
+    edgeFixture('head', movingHead, '6ch', 2),
+  ];
+  const headFixtures = heads.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const centered = [
+    { type: 'Pan', valueDegrees: 10, spreadDegrees: 90, fanShape: 'center' },
+    { type: 'Tilt', valueDegrees: -20, spreadDegrees: 40 },
+  ];
+  const headPresets = [
+    edgePreset('heads-center', headFixtures, { fixtureCapabilityValues: centered }),
+    { ...edgePreset('heads-center-mirrored', headFixtures, { fixtureCapabilityValues: centered }), mirrorPan: true },
+    { ...edgePreset('heads-stage', headFixtures.slice().reverse(), { fixtureCapabilityValues: centered }), fanOrder: 'left-right' },
+  ];
+
+  cases.push({
+    name: 'moving heads fanned from the middle out to both ends',
+    input: {
+      project: edgeProject(
+        [wideMover, movingHead],
+        heads,
+        headPresets,
+        headPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: headPresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  // From a single color into a gradient (and a dimmer into a fan), from one gradient into another one with stops at
+  // other places on an eased curve, from there into a single color again, and a fan snapping into a value at its end
+  const travelling = {
+    uuid: 'travelling',
+    name: 'travelling',
+    fixtures: all,
+    steps: [
+      step('single', 0, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 1, 1)] }),
+      step(
+        'gradient',
+        1000,
+        {
+          fixtureCapabilityValues: [
+            fan('Intensity', [
+              [0, 0.2],
+              [1, 1],
+            ]),
+            ...rainbow,
+          ],
+        },
+        { transitionMillis: 1000 }
+      ),
+      step(
+        'other',
+        2000,
+        {
+          fixtureCapabilityValues: [
+            capability('Intensity', 0.5),
+            ...gradient([
+              [0, [0, 0, 0]],
+              [0.25, [1, 0.5, 0]],
+              [1, [0.2, 0, 1]],
+            ]),
+          ],
+        },
+        { transitionCurve: 'ease-in-out' }
+      ),
+      step('single-again', 3000, { fixtureCapabilityValues: rgb(0, 0.4, 0.8) }),
+      step(
+        'snap',
+        4000,
+        {
+          fixtureCapabilityValues: [
+            fan('Intensity', [
+              [0, 1],
+              [0.5, 0],
+              [1, 1],
+            ]),
+          ],
+        },
+        { transitionCurve: 'snap' }
+      ),
+    ],
+    effects: [],
+  };
+
+  cases.push({
+    name: 'fans and gradients travelling from one step into the next, for each fixture on its own',
+    input: {
+      project: edgeProject([rgbPar, cmySpot, beam, bar], washes, [travelling], []),
+      runs: [
+        {
+          preview: { mode: 'preset', preset: 'travelling', stepPreviewStartMillis: 0 },
+          times: [0, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5100],
+        },
+      ],
+    },
+  });
+
+  // A dimmer curve fanned in each of the ways (on top of a step), a curve on the red fanned over the stage, and a
+  // movement fanned over the stage
+  const curve = (uuid, fanMode, extra = {}) => ({
+    type: 'curve',
+    uuid,
+    curveType: 'sine',
+    lengthMillis: 2000,
+    position: 0.5,
+    amplitude: 1,
+    fanMode,
+    capabilities: [{ type: 'Intensity' }],
+    channels: [],
+    ...extra,
+  });
+  const curvePresets = ['linear', 'center', 'side', 'none'].map((fanMode) => ({
+    ...edgePreset('curve-' + fanMode, all, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 1, 1)] }),
+    effects: [curve('curve-' + fanMode, fanMode)],
+  }));
+  curvePresets.push({
+    ...edgePreset('red-stage', reversed, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(0, 0, 1)] }),
+    effects: [
+      curve('red', 'center', {
+        capabilities: [{ type: 'ColorIntensity', color: 'Red' }],
+        phasingMode: 'spread',
+        phasingCycles: 0.5,
+      }),
+    ],
+    fanOrder: 'left-right',
+  });
+  curvePresets.push({
+    ...edgePreset('movement-stage', headFixtures.slice().reverse(), { fixtureCapabilityValues: [{ type: 'Pan', valueDegrees: 0 }] }),
+    effects: [
+      {
+        type: 'pan-tilt',
+        uuid: 'movement',
+        shape: 'line',
+        sizePanDegrees: 90,
+        sizeTiltDegrees: 20,
+        lengthMillis: 2000,
+        fanMode: 'linear',
+      },
+    ],
+    fanOrder: 'left-right',
+  });
+  const curveScenes = curvePresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }));
+
+  cases.push({
+    name: 'curves and movements fanned out over the fixtures, in the order of the preset and on the stage',
+    input: {
+      project: edgeProject(
+        [rgbPar, cmySpot, beam, bar, wideMover, movingHead],
+        [...washes, ...heads.map((head, i) => ({ ...head, dmxFirstChannel: 200 + i * 16 }))],
+        curvePresets,
+        curveScenes
+      ),
+      runs: curveScenes.map((scene) => ({ preview: { mode: 'scenes', scenes: [scene.uuid] }, times: [0, 300, 500, 1000, 1500, 2700] })),
+    },
+  });
+
+  // A flow standing still, spread over the stage: a gradient of its palette, moved along by its phase and the chase
+  const still = (uuid, extra = {}) => ({
+    type: 'pixel',
+    uuid,
+    pattern: 'flow',
+    size: 0.6,
+    spread: 'stage',
+    still: true,
+    lengthMillis: 2000,
+    palette: {
+      stops: [
+        { position: 0, color: '#ff0000' },
+        { position: 1, color: '#0000ff' },
+      ],
+      repeat: 'mirror',
+    },
+    capabilities: [],
+    channels: [],
+    ...extra,
+  });
+  const stillPresets = [
+    { ...edgePreset('still', all, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 1, 1)] }), effects: [still('still')] },
+    {
+      ...edgePreset('still-phased', all, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 1, 1)] }),
+      effects: [still('still-phased', { phaseMillis: 500, phasingMillis: 100 })],
+    },
+  ];
+
+  cases.push({
+    name: 'a pattern of the pixel effects standing still',
+    input: {
+      project: edgeProject(
+        [rgbPar, cmySpot, beam, bar],
+        washes,
+        stillPresets,
+        stillPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: stillPresets.map((preset) => ({ preview: { mode: 'scenes', scenes: [preset.uuid] }, times: [0, 700, 5000] })),
+    },
+  });
+
+  return write(
+    'channel-values-fans.json',
+    'channelValues',
+    'Values, gradients of colors, positions of moving heads and effects fanned out over the fixtures, in the order of the preset and over the stage',
+    cases
+  );
+}
+
+// ---- attributes: strobe effects, white and color temperature on the emitters, curves, fine channels ----
+
+// The effects a strobe flashes in, each on a strobe having it and on one falling back to the closest one it has (a par
+// with a regular strobe only); white from the colors and the color temperature on the emitters of a fixture; curves on
+// the dimmer within its range, on emitters, positions and the pan and the tilt in degrees; a channel of 16 bits whose
+// profile writes its values in 8 bits
+function channelValuesAttributes() {
+  const cases = [];
+  const effectsStrobe = 'test/effects-strobe';
+  const strobePar = 'test/strobe-par';
+  const bicolor = 'test/bicolor';
+  const fineDimmer = 'test/fine-dimmer';
+  const sharedDimmer = 'test/shared-dimmer';
+  const beam = 'test/beam';
+  const wideMover = 'test/wide-mover';
+  const movingHead = 'test/moving-head';
+
+  // strobe effects
+  const strobes = [edgeFixture('effects', effectsStrobe, '2ch', 0), edgeFixture('par', strobePar, '8ch', 1)];
+  const strobeFixtures = strobes.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const effects = [
+    'Strobe',
+    'Random',
+    'Pulse',
+    'RampUp',
+    'RampDown',
+    'RampUpDown',
+    'Lightning',
+    'Spikes',
+    'Burst',
+    'Sound',
+    'Closed',
+    'Unknown',
+  ];
+  const strobePresets = effects.map((shutterEffect) =>
+    edgePreset('strobe-' + shutterEffect, strobeFixtures, {
+      fixtureCapabilityValues: [
+        capability('Intensity', 1),
+        capability('ShutterStrobe', 0.25, shutterEffect === 'Strobe' ? {} : { shutterEffect }),
+        capability('StrobeSpeed', 0.25),
+      ],
+    })
+  );
+  // an effect asked for with the strobe at 0: the shutter open
+  strobePresets.push(
+    edgePreset('strobe-open', strobeFixtures, {
+      fixtureCapabilityValues: [capability('Intensity', 1), capability('ShutterStrobe', 0, { shutterEffect: 'Pulse' })],
+    })
+  );
+
+  cases.push({
+    name: 'strobes flashing in an effect, or in the closest one a fixture has',
+    input: {
+      project: edgeProject(
+        [effectsStrobe, strobePar],
+        strobes,
+        strobePresets,
+        strobePresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: strobePresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  // white from the colors and the color temperature on a warm and a cold white
+  const washes = [
+    edgeFixture('rgbw', strobePar, '8ch', 0),
+    edgeFixture('bicolor', bicolor, '3ch', 1),
+    edgeFixture('beam', beam, '11ch', 2),
+  ];
+  const washFixtures = washes.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const whitePresets = [
+    {
+      ...edgePreset('white', washFixtures, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 0.6, 0.4)] }),
+      emittersFromColor: true,
+    },
+    edgePreset('no-white', washFixtures, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 0.6, 0.4)] }),
+    // the white set by the step itself wins
+    {
+      ...edgePreset('own-white', washFixtures, {
+        fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 0.6, 0.4), capability('ColorIntensity', 0.1, { color: 'White' })],
+      }),
+      emittersFromColor: true,
+    },
+    ...[0, 0.25, 0.5, 1].map((temperature) =>
+      edgePreset('temperature-' + temperature, washFixtures, {
+        fixtureCapabilityValues: [capability('Intensity', 1), capability('ColorTemperature', temperature)],
+      })
+    ),
+    // a warm white set by the step itself wins over the temperature
+    edgePreset('own-warm', washFixtures, {
+      fixtureCapabilityValues: [
+        capability('Intensity', 1),
+        capability('ColorTemperature', 1),
+        capability('ColorIntensity', 0.3, { color: 'Warm White' }),
+      ],
+    }),
+  ];
+
+  cases.push({
+    name: 'white from the colors on the white LEDs and the color temperature on a warm and a cold white',
+    input: {
+      project: edgeProject(
+        [strobePar, bicolor, beam],
+        washes,
+        whitePresets,
+        whitePresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: whitePresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  // curves on the dimmer within the range giving the brightness, on an emitter, a zoom, a strobe, the color
+  // temperature, and on the pan and the tilt in degrees (mirrored as well) and as a share of the range of a head
+  const curved = [
+    edgeFixture('shared', sharedDimmer, '10ch', 0),
+    edgeFixture('par', strobePar, '8ch', 1),
+    edgeFixture('beam', beam, '11ch', 2),
+    edgeFixture('wide', wideMover, '5ch', 3),
+    edgeFixture('head', movingHead, '6ch', 4),
+    edgeFixture('fine', fineDimmer, '4ch', 5),
+  ];
+  const curvedFixtures = curved.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const curve = (uuid, capabilities, extra = {}) => ({
+    type: 'curve',
+    uuid,
+    curveType: 'sine',
+    lengthMillis: 2000,
+    position: 0.5,
+    amplitude: 1,
+    capabilities,
+    channels: [],
+    ...extra,
+  });
+  const curvePresets = [
+    { ...edgePreset('dimmer-curve', curvedFixtures, {}), effects: [curve('dimmer', [{ type: 'Intensity' }])] },
+    {
+      ...edgePreset('emitter-curve', curvedFixtures, { fixtureCapabilityValues: [capability('Intensity', 1)] }),
+      effects: [
+        curve('white', [
+          { type: 'ColorIntensity', color: 'White' },
+          { type: 'ColorIntensity', color: 'UV' },
+        ]),
+      ],
+    },
+    {
+      ...edgePreset('position-curves', curvedFixtures, { fixtureCapabilityValues: [capability('Intensity', 1)] }),
+      effects: [curve('positions', [{ type: 'Zoom' }, { type: 'ShutterStrobe' }, { type: 'ColorTemperature' }, { type: 'Focus' }])],
+    },
+    {
+      ...edgePreset('pan-degrees', curvedFixtures, {}),
+      effects: [curve('degrees', [{ type: 'Pan' }, { type: 'Tilt' }], { panTiltInDegrees: true, amplitude: 0.4 })],
+    },
+    {
+      ...edgePreset('pan-degrees-mirrored', curvedFixtures, {}),
+      effects: [curve('degrees', [{ type: 'Pan' }, { type: 'Tilt' }], { panTiltInDegrees: true, amplitude: 0.4 })],
+      mirrorPan: true,
+    },
+    { ...edgePreset('pan-share', curvedFixtures, {}), effects: [curve('share', [{ type: 'Pan' }, { type: 'Tilt' }], { amplitude: 0.4 })] },
+  ];
+  const curveScenes = curvePresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }));
+
+  cases.push({
+    name: 'curves on the dimmer within its range, on emitters, positions and the pan and the tilt in degrees',
+    input: {
+      project: edgeProject([sharedDimmer, strobePar, beam, wideMover, movingHead, fineDimmer], curved, curvePresets, curveScenes),
+      runs: curveScenes.map((scene) => ({ preview: { mode: 'scenes', scenes: [scene.uuid] }, times: [0, 250, 500, 1000, 1500] })),
+    },
+  });
+
+  // a channel of 16 bits written in 8 bits: its default value, its ranges of brightness and of the strobe, with and
+  // without its fine channel; next to a zoom of 16 bits written in 16 bits
+  const fine = [edgeFixture('fine-4ch', fineDimmer, '4ch', 0), edgeFixture('fine-2ch', fineDimmer, '2ch', 1)];
+  const fineFixtures = fine.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const finePresets = [
+    edgePreset('fine-dimmer', fineFixtures, { fixtureCapabilityValues: [capability('Intensity', 0.5)] }),
+    edgePreset('fine-full', fineFixtures, { fixtureCapabilityValues: [capability('Intensity', 1), capability('Zoom', 0.25)] }),
+    edgePreset('fine-strobe', fineFixtures, { fixtureCapabilityValues: [capability('ShutterStrobe', 0.5)] }),
+  ];
+
+  cases.push({
+    name: 'a channel of 16 bits whose profile writes its values in 8 bits',
+    input: {
+      project: edgeProject(
+        [fineDimmer],
+        fine,
+        finePresets,
+        finePresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: [{ preview: { mode: 'scenes', scenes: [] }, times: [0] }, ...finePresets.flatMap((preset) => previewScenes([preset.uuid]))],
+    },
+  });
+
+  return write(
+    'channel-values-attributes.json',
+    'channelValues',
+    'Strobes flashing in effects, white and color temperature on the emitters, curves on any capability within its ranges, and channels of 16 bits written in 8 bits',
+    cases
+  );
+}
+
+// ---- patterns, gobo wheels turning, programs, maintenance and the emitters of a show ---------
+
+// Fans and chases following the pattern of the preset (groups, wings, every so many), a gradient in steps; the gobo
+// wheels of a spot turning on their own (and to an angle) next to a rotation of all of them; its programs by their
+// number, to the sound and at a speed; resetting it and switching its lamp on and off from a preset; white and amber
+// from the colors and the color temperature as a color
+function channelValuesShow() {
+  const cases = [];
+  const rgbPar = 'test/rgb-par';
+  const strobePar = 'test/strobe-par';
+  const programSpot = 'test/program-spot';
+  const wideMover = 'test/wide-mover';
+  const fan = (type, stops, extra = {}) => ({
+    type,
+    valuePercentage: stops[0][1],
+    fan: stops.map(([position, valuePercentage]) => ({ position, valuePercentage })),
+    ...extra,
+  });
+
+  // patterns
+  const pars = [0, 1, 2, 3, 4, 5].map((index) => edgeFixture('par-' + index, rgbPar, '6ch', index));
+  const parFixtures = pars.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const dimmerFan = fan('Intensity', [
+    [0, 0],
+    [1, 1],
+  ]);
+  const twoColors = (between) => [
+    fan(
+      'ColorIntensity',
+      [
+        [0, 1],
+        [1, 0],
+      ],
+      { color: 'Red', fanBetween: between }
+    ),
+    fan(
+      'ColorIntensity',
+      [
+        [0, 0],
+        [1, 0],
+      ],
+      { color: 'Green', fanBetween: between }
+    ),
+    fan(
+      'ColorIntensity',
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      { color: 'Blue', fanBetween: between }
+    ),
+  ];
+  const chase = {
+    type: 'curve',
+    uuid: 'chase',
+    curveType: 'sine',
+    lengthMillis: 2000,
+    position: 0.5,
+    amplitude: 1,
+    phasingMode: 'spread',
+    phasingCycles: 1,
+    capabilities: [{ type: 'ColorIntensity', color: 'Green' }],
+    channels: [],
+  };
+  const patternPresets = [
+    { ...edgePreset('wings', parFixtures, { fixtureCapabilityValues: [dimmerFan] }), patternWings: 2 },
+    { ...edgePreset('groups', parFixtures, { fixtureCapabilityValues: [dimmerFan] }), patternGroupSize: 2 },
+    {
+      ...edgePreset('every-other', parFixtures, { fixtureCapabilityValues: [capability('Intensity', 1), ...twoColors('steps')] }),
+      patternEvery: 2,
+    },
+    edgePreset('steps', parFixtures, {
+      fixtureCapabilityValues: [
+        capability('Intensity', 1),
+        fan(
+          'ColorIntensity',
+          [
+            [0, 1],
+            [0.5, 0],
+            [1, 0],
+          ],
+          { color: 'Red', fanBetween: 'steps' }
+        ),
+        fan(
+          'ColorIntensity',
+          [
+            [0, 0],
+            [0.5, 1],
+            [1, 0],
+          ],
+          { color: 'Green', fanBetween: 'steps' }
+        ),
+        fan(
+          'ColorIntensity',
+          [
+            [0, 0],
+            [0.5, 0],
+            [1, 1],
+          ],
+          { color: 'Blue', fanBetween: 'steps' }
+        ),
+      ],
+    }),
+    {
+      ...edgePreset('chase-wings', parFixtures, { fixtureCapabilityValues: [capability('Intensity', 1)] }),
+      effects: [chase],
+      patternWings: 2,
+      patternGroupSize: 2,
+    },
+    { ...edgePreset('all', parFixtures, { fixtureCapabilityValues: [dimmerFan] }), patternGroupSize: 3, patternWings: 2, patternEvery: 2 },
+  ];
+
+  cases.push({
+    name: 'fans and chases following the pattern of the preset, and a gradient in steps',
+    input: {
+      project: edgeProject(
+        [rgbPar],
+        pars,
+        patternPresets,
+        patternPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: patternPresets.map((preset) => ({ preview: { mode: 'scenes', scenes: [preset.uuid] }, times: [0, 500, 1250] })),
+    },
+  });
+
+  // the gobo wheels turning, the programs and the maintenance of a spot (next to a moving head with a reset and a lamp)
+  const spots = [edgeFixture('spot', programSpot, '9ch', 0), edgeFixture('mover', wideMover, '5ch', 1)];
+  const spotFixtures = spots.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const rotation = (extra) => ({ type: 'WheelSlotRotation', ...extra });
+  const program = (programNumber, extra = {}) => ({ type: 'Effect', valuePercentage: 0.25, programNumber, ...extra });
+  const spotPresets = [
+    edgePreset('turning', spotFixtures, {
+      fixtureCapabilityValues: [
+        rotation({ valuePercentage: 0.2 }),
+        rotation({ valuePercentage: 0.9, wheel: 'Gobo Wheel 1', profileUuid: programSpot }),
+        rotation({ valueDegrees: 90, wheel: 'Gobo Wheel 2', profileUuid: programSpot }),
+      ],
+    }),
+    edgePreset('indexed', spotFixtures, {
+      fixtureCapabilityValues: [
+        rotation({ valueDegrees: 270, wheel: 'Gobo Wheel 1', profileUuid: programSpot }),
+        rotation({ valueDegrees: 400, wheel: 'Gobo Wheel 2', profileUuid: programSpot }),
+      ],
+    }),
+    ...[0, 1, 2, 3, 4].map((number) =>
+      edgePreset('program-' + number, spotFixtures, { fixtureCapabilityValues: [program(number), capability('EffectSpeed', 0.75)] })
+    ),
+    edgePreset('program-sound', spotFixtures, { fixtureCapabilityValues: [program(1, { soundControlled: true })] }),
+    ...['reset', 'lamp-on', 'lamp-off', 'unknown'].map((maintenanceAction) =>
+      edgePreset('maintenance-' + maintenanceAction, spotFixtures, {
+        fixtureCapabilityValues: [{ type: 'Maintenance', valuePercentage: 1, maintenanceAction }],
+      })
+    ),
+  ];
+
+  cases.push({
+    name: 'gobo wheels turning on their own and to an angle, programs and maintenance of a show',
+    input: {
+      project: edgeProject(
+        [programSpot, wideMover],
+        spots,
+        spotPresets,
+        spotPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: spotPresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  // white and amber from the colors, the color temperature as a color
+  const washes = [edgeFixture('rgbwa', strobePar, '8ch', 0), edgeFixture('rgb', rgbPar, '6ch', 1)];
+  const washFixtures = washes.map((fixture) => ({ fixtureUuid: fixture.uuid }));
+  const emitterPresets = [
+    {
+      ...edgePreset('orange', washFixtures, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 0.6, 0.2)] }),
+      emittersFromColor: true,
+    },
+    {
+      ...edgePreset('amber', washFixtures, { fixtureCapabilityValues: [capability('Intensity', 1), ...rgb(1, 0.75, 0)] }),
+      emittersFromColor: true,
+    },
+    ...[0, 0.25, 0.5, 0.75, 1].map((temperature) => ({
+      ...edgePreset('temperature-' + temperature, washFixtures, {
+        fixtureCapabilityValues: [capability('Intensity', 1), capability('ColorTemperature', temperature)],
+      }),
+      emittersFromColor: true,
+    })),
+    // a color of the step itself wins over the temperature
+    edgePreset('own-color', washFixtures, {
+      fixtureCapabilityValues: [
+        capability('Intensity', 1),
+        capability('ColorTemperature', 0),
+        capability('ColorIntensity', 0.5, { color: 'Blue' }),
+      ],
+    }),
+  ];
+
+  cases.push({
+    name: 'white and amber from the colors, and the color temperature as a color',
+    input: {
+      project: edgeProject(
+        [strobePar, rgbPar],
+        washes,
+        emitterPresets,
+        emitterPresets.map((preset) => ({ uuid: preset.uuid, name: preset.uuid, presetUuids: [preset.uuid] }))
+      ),
+      runs: emitterPresets.flatMap((preset) => previewScenes([preset.uuid])),
+    },
+  });
+
+  return write(
+    'channel-values-show.json',
+    'channelValues',
+    'Patterns of fans and chases, gradients in steps, gobo wheels turning on their own, programs, maintenance, white and amber from the colors and the color temperature as a color',
+    cases
+  );
+}
+
 export function generate() {
   return [
     transitionCurves(),
     effectCurves(),
     effectCurveEdges(),
     presetSteps(),
+    presetStepsOrders(),
     presetIntensity(),
     libraryModes(),
     scenarios(),
+    channelValuesTiming(),
     presetIntensityEdges(),
     presetStepsEdges(),
     channelValuesEdges(),
@@ -2192,6 +4313,15 @@ export function generate() {
     channelValuesMovements(),
     migrations(),
     migrationEdges(),
+    pixelPatterns(),
+    channelValuesPixelEffects(),
+    channelValuesColorDimmers(),
+    channelValuesPixelStage(),
+    channelValuesPixelAudio(),
+    channelValuesPixelWhite(),
+    channelValuesFans(),
+    channelValuesAttributes(),
+    channelValuesShow(),
   ];
 }
 

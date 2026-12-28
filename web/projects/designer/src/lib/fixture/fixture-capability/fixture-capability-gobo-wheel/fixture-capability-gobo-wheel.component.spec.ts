@@ -1,3 +1,5 @@
+import { FixturePixelGroupResolveService } from '../../../services/fixture-pixel-group-resolve.service';
+import { FixtureProfile } from '../../../models/fixture-profile';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -37,6 +39,9 @@ describe('FixtureCapabilityGoboWheelComponent', () => {
     }).compileComponents();
 
     previewLive = spyOn(TestBed.inject(LivePreviewService), 'previewLive');
+
+    // the patterns open on their own once per gobo and app: anew for each case
+    FixtureCapabilityGoboWheelComponent['offered'].clear();
 
     // an open slot, two gobos and a split between them, which can't be picked here
     TestBed.inject(ProjectService).project = new Project({
@@ -111,16 +116,23 @@ describe('FixtureCapabilityGoboWheelComponent', () => {
     expect(previewLive).toHaveBeenCalled();
   });
 
-  it('starts on the first slot when switched on, and leaves the wheel alone when switched off', async () => {
+  it('starts on the first slot when switched on, and keeps the slot when switched off', async () => {
     component.changeActive(true);
     await update();
     expect(component.getCurrentSlotNumber()).toBe(1);
     expect(selected()).toEqual(['1 Open']);
 
+    component.selectSlotNumber(2);
     component.changeActive(false);
     await update();
-    expect(step.fixtureCapabilityValues).toEqual([]);
-    expect(selected()).toEqual([]);
+    expect(component.isActive()).toBe(false);
+    expect(step.fixtureCapabilityValues.map((value) => [value.slotNumber, value.deactivated])).toEqual([[2, true]]);
+
+    // on again at the same slot
+    component.changeActive(true);
+    await update();
+    expect(component.isActive()).toBe(true);
+    expect(component.getCurrentSlotNumber()).toBe(2);
   });
 
   it('shakes the gobo picked, if it can, and carries the shake over to another one which can', async () => {
@@ -150,7 +162,168 @@ describe('FixtureCapabilityGoboWheelComponent', () => {
 
     component.selectSlotNumber(2);
     component.setShake(0.4);
+
+    // off with its shake, on again with it
     component.changeActive(false);
-    expect(step.fixtureCapabilityValues).toEqual([]);
+    expect(step.fixtureCapabilityValues.every((value) => value.deactivated)).toBe(true);
+    component.changeActive(true);
+    expect(step.fixtureCapabilityValues.some((value) => value.deactivated)).toBe(false);
+    expect(component.getShake()).toBe(0.4);
+
+    // shaking a gobo switched off switches it on
+    component.changeActive(false);
+    component.setShake(0.5);
+    expect(component.isActive()).toBe(true);
+  });
+  describe('the pattern the preview shows a gobo with', () => {
+    function slot(index: number): HTMLElement {
+      return element.querySelectorAll('.list-group-item')[index] as HTMLElement;
+    }
+
+    function picker(): HTMLElement {
+      return element.querySelector('.gobo-picker');
+    }
+
+    function choices() {
+      return TestBed.inject(ProjectService).project.goboPatterns.map((choice) => ({ ...choice }));
+    }
+
+    it('shows the pattern of each gobo next to it, drawn', () => {
+      expect(slot(0).querySelector('canvas')).toBeNull();
+
+      const thumbs = Array.from(element.querySelectorAll<HTMLCanvasElement>('.list-group-item canvas.gobo-thumb'));
+      expect(thumbs.length).toBe(2);
+      // the star is a star
+      expect(thumbs[0].dataset.key.startsWith('star:')).toBe(true);
+      expect(thumbs.every((thumb) => !!thumb.dataset.drawn)).toBe(true);
+    });
+
+    it('opens the patterns the first time a gobo without a pattern matched to it is picked, and not again', async () => {
+      slot(1).click();
+      await update();
+
+      expect(picker()).not.toBeNull();
+      expect(picker().querySelectorAll('.gobo-picker-tile').length).toBe(component.catalog.length + 1);
+      // what its name brings is what it shows so far
+      expect(picker().querySelector('.gobo-picker-tile.active').textContent.trim()).toBe('designer.fixture.capability-gobo-pattern-auto');
+
+      component.closePicker();
+      slot(0).click();
+      await update();
+      expect(picker()).toBeNull();
+      expect(element.querySelector('.gobo-look')).toBeNull();
+
+      slot(1).click();
+      await update();
+      expect(picker()).toBeNull();
+      expect(element.querySelector('.gobo-look')).not.toBeNull();
+
+      // another gobo of the wheel
+      slot(2).click();
+      await update();
+      expect(picker()).not.toBeNull();
+    });
+
+    it('shows the gobo with the pattern picked on all fixtures of the model, and with the one its name brings again', async () => {
+      slot(1).click();
+      await update();
+
+      (picker().querySelector('[data-pattern="dots-7"]') as HTMLElement).click();
+      await update();
+
+      expect(picker()).toBeNull();
+      expect(choices()).toEqual([{ profileUuid: 'spot', wheel: 'Gobo Wheel', slotNumber: 2, pattern: 'dots-7' }]);
+      expect(element.querySelector('.gobo-look-toggle').textContent.trim()).toBe('designer.fixture.gobo-family.dots 7');
+      expect(element.querySelectorAll<HTMLCanvasElement>('canvas.gobo-thumb')[0].dataset.key.startsWith('dots:7:')).toBe(true);
+
+      // picked again: the one picked last
+      (element.querySelector('.gobo-look-toggle') as HTMLElement).click();
+      await update();
+      expect(picker().querySelector('.gobo-picker-tile.active').getAttribute('data-pattern')).toBe('dots-7');
+      (picker().querySelector('[data-pattern="spiral-3"]') as HTMLElement).click();
+      await update();
+      expect(choices().map((choice) => choice.pattern)).toEqual(['spiral-3']);
+
+      // back to what its name brings
+      (element.querySelector('.gobo-look-toggle') as HTMLElement).click();
+      await update();
+      (picker().querySelector('.gobo-picker-tile') as HTMLElement).click();
+      await update();
+      expect(choices()).toEqual([]);
+      expect(element.querySelector('.gobo-look-toggle').textContent.trim()).toBe('designer.fixture.capability-gobo-pattern-auto');
+    });
+
+    it('closes the patterns with Escape and with a click elsewhere, drawing the card anew', async () => {
+      slot(1).click();
+      await update();
+      expect(picker()).not.toBeNull();
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      // drawn anew by the card itself, not by a change detection of the test
+      expect(picker()).toBeNull();
+
+      (element.querySelector('.gobo-look-toggle') as HTMLElement).click();
+      await update();
+      expect(picker()).not.toBeNull();
+
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      expect(picker()).toBeNull();
+    });
+
+    it('names the patterns by their kind and how many points, dots, lines, ... they have', () => {
+      expect(component.getPatternName('star-5')).toBe('designer.fixture.gobo-family.star 5');
+      // the ones without a count to tell are numbered
+      expect(component.getPatternName('breakup-32')).toBe('designer.fixture.gobo-family.breakup 2');
+      expect(component.getPatternName('unknown')).toBe('');
+    });
+  });
+
+  it('turns the gobos of its own wheel at a speed or to an angle, leaving a rotation of all wheels alone', async () => {
+    // no channel turning the wheel: nothing to turn
+    expect(component.canRotate()).toBe(false);
+
+    const rotation = new FixtureService(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new FixturePixelGroupResolveService()
+    ).getCachedChannels(
+      new FixtureProfile({
+        uuid: 'spot',
+        availableChannels: {
+          Rotation: {
+            capabilities: [
+              { dmxRange: [0, 127], type: 'WheelSlotRotation', wheel: 'Gobo Wheel', speedStart: 'slow CW', speedEnd: 'fast CW' },
+              { dmxRange: [128, 255], type: 'WheelSlotRotation', wheel: 'Gobo Wheel', angleStart: '0deg', angleEnd: '360deg' },
+            ],
+          },
+        },
+        modes: [{ name: 'Mode', shortName: 'mode', channels: ['Rotation'] }],
+      }),
+      new FixtureProfile({ modes: [{ name: 'Mode', shortName: 'mode', channels: ['Rotation'] }] }).modes[0],
+      null
+    );
+    fixture.componentRef.setInput('fixtureChannels', [...spot.channels, ...rotation]);
+    await update();
+    expect(component.canRotate()).toBe(true);
+    expect(component.canIndex()).toBe(true);
+    expect(component.getRotation()).toBe(0.5);
+
+    // a rotation of all wheels, which this one leaves alone
+    presetService.setCapabilityValue(step, FixtureCapabilityType.WheelSlotRotation, 0.1);
+
+    component.setRotation(0.8);
+    component.setAngle(90);
+    const own = presetService.getExactCapabilityValue(step, FixtureCapabilityType.WheelSlotRotation, 'Gobo Wheel', 'spot');
+    expect(own.valueDegrees).toBe(90);
+    expect(own.valuePercentage).toBeUndefined();
+    expect(component.getAngle()).toBe(90);
+    expect(presetService.getCapabilityValue(step, FixtureCapabilityType.WheelSlotRotation).valuePercentage).toBe(0.1);
+
+    component.stopRotation();
+    expect(component.isRotating()).toBe(false);
+    expect(step.fixtureCapabilityValues.length).toBe(1);
   });
 });

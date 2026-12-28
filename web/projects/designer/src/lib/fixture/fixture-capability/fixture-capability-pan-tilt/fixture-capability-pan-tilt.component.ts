@@ -1,5 +1,6 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { Subscription } from 'rxjs';
+import { fanShapes } from '../../../models/fan';
 import { FixtureCapabilityType } from '../../../models/fixture-capability';
 import { FixtureCapabilityValue } from '../../../models/fixture-capability-value';
 import { defaultPanRangeDegrees, defaultTiltRangeDegrees, getAxisRange, hasAim } from '../../../models/pan-tilt';
@@ -25,6 +26,7 @@ export class FixtureCapabilityPanTiltComponent implements OnInit, OnDestroy {
   readonly pan = FixtureCapabilityType.Pan;
   readonly tilt = FixtureCapabilityType.Tilt;
   readonly padSize = padSize;
+  readonly fanShapes = fanShapes;
 
   // what the square reaches on each axis: the most any moving head of the preset reaches, in degrees
   panRange = defaultPanRangeDegrees;
@@ -83,7 +85,18 @@ export class FixtureCapabilityPanTiltComponent implements OnInit, OnDestroy {
     return type === FixtureCapabilityType.Pan ? this.panRange : this.tiltRange;
   }
 
+  // whether the step points the heads somewhere: it may keep a position turned off (see played-values)
   isActive(): boolean {
+    const step = this.presetService.selectedStep;
+
+    return (
+      this.presetService.hasActiveCapabilityValue(step, FixtureCapabilityType.Pan) ||
+      this.presetService.hasActiveCapabilityValue(step, FixtureCapabilityType.Tilt)
+    );
+  }
+
+  // whether the step has a position to show, turned on or off
+  hasPosition(): boolean {
     return !!this.getValue(FixtureCapabilityType.Pan) || !!this.getValue(FixtureCapabilityType.Tilt);
   }
 
@@ -121,6 +134,12 @@ export class FixtureCapabilityPanTiltComponent implements OnInit, OnDestroy {
     const value = new FixtureCapabilityValue(existing ? { ...existing } : { type });
     change(value);
     this.presetService.putCapabilityValue(step, value);
+
+    // an edit turns the whole position on, the other axis as well
+    this.presetService.reactivateCapabilityValue(
+      step,
+      type === FixtureCapabilityType.Pan ? FixtureCapabilityType.Tilt : FixtureCapabilityType.Pan
+    );
 
     this.changeDetectorRef.detectChanges();
     this.livePreviewService.previewLive();
@@ -160,6 +179,21 @@ export class FixtureCapabilityPanTiltComponent implements OnInit, OnDestroy {
     }
 
     this.change(type, (value) => (value.spreadDegrees = number === 0 ? undefined : number));
+  }
+
+  // how the heads are fanned out on an axis: from the first to the last one, or from the one in the middle out to both
+  // ends (see fan)
+  getFanShape(type: FixtureCapabilityType): string {
+    return this.getValue(type)?.fanShape || 'linear';
+  }
+
+  setFanShape(type: FixtureCapabilityType, shape: string) {
+    if (!this.getValue(type)) {
+      // a fan around the middle
+      this.change(type, (value) => (value.valueDegrees = 0));
+    }
+
+    this.change(type, (value) => (value.fanShape = shape === 'center' ? 'center' : undefined));
   }
 
   // ---- the square ----
@@ -341,16 +375,25 @@ export class FixtureCapabilityPanTiltComponent implements OnInit, OnDestroy {
     this.livePreviewService.previewLive();
   }
 
+  // turns the position off, keeping it, or on again as it was (straight ahead, if there wasn't one yet)
   changeActive(active: boolean) {
+    const step = this.presetService.selectedStep;
+
     if (active) {
-      // straight ahead
-      this.padCenter();
-      return;
+      const pan = this.presetService.reactivateCapabilityValue(step, FixtureCapabilityType.Pan);
+      const tilt = this.presetService.reactivateCapabilityValue(step, FixtureCapabilityType.Tilt);
+
+      if (!pan && !tilt) {
+        // straight ahead
+        this.padCenter();
+        return;
+      }
+    } else {
+      this.previewService.pickSpot(false);
+      this.presetService.deactivateCapabilityValue(step, FixtureCapabilityType.Pan);
+      this.presetService.deactivateCapabilityValue(step, FixtureCapabilityType.Tilt);
     }
 
-    this.previewService.pickSpot(false);
-    this.presetService.deleteCapabilityValue(this.presetService.selectedStep, FixtureCapabilityType.Pan);
-    this.presetService.deleteCapabilityValue(this.presetService.selectedStep, FixtureCapabilityType.Tilt);
     this.changeDetectorRef.detectChanges();
     this.livePreviewService.previewLive();
   }

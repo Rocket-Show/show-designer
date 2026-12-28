@@ -1,12 +1,13 @@
 import { Effect } from './effect';
 import { EffectCurve } from './effect-curve';
 import { EffectPanTilt } from './effect-pan-tilt';
+import { EffectPixel } from './effect-pixel';
 import { FixtureCapabilityType } from './fixture-capability';
 import { FixtureCapabilityValue } from './fixture-capability-value';
 import { FixtureChannelValue } from './fixture-channel-value';
 import { FolderPosition } from './folder-position';
 import { PresetFixture } from './preset-fixture';
-import { PresetStep } from './preset-step';
+import { adoptStepsLength, defaultStepsLengthMillis, PresetStep } from './preset-step';
 import { TransitionCurveType } from './transition-curve';
 
 export class Preset {
@@ -53,6 +54,11 @@ export class Preset {
   // reached. A preset always holds at least one step.
   steps: PresetStep[] = [];
 
+  // how long each step of the sequence lasts, which is its speed: the steps start this
+  // far apart, apart from the ones which start at a time of their own (see
+  // PresetStep.ownStart and layoutSteps)
+  stepsLengthMillis = defaultStepsLengthMillis;
+
   // start the sequence over instead of holding the last step
   stepsLoop = false;
 
@@ -71,6 +77,17 @@ export class Preset {
   // how many fixtures share the same chase step (1 = each fixture on its own)
   stepsPhasingGroupSize = 1;
 
+  // how the steps are timed: 'millis' as they are written down, 'beats' following the tempo they are played at. Their
+  // times are written down at stepsBeatsPerMinute then (the tempo of the composition open when the steps were set to
+  // follow the beat), and run as much faster or slower as the tempo played is (see getStepsTimeMillis).
+  stepsLengthMode = 'millis';
+  stepsBeatsPerMinute = 120;
+
+  // the order the steps are played in: 'forward', 'backward', 'pingpong' or 'random' (see preset-steps-order), and
+  // where a random order starts from, so two copies of a preset can play their steps in different orders
+  stepsOrder = 'forward';
+  stepsSeed = 1;
+
   // all related effects. They stay on the preset instead of moving into the steps, so
   // that they keep their phase across a step transition: a step only opens or closes
   // them (see PresetStep.effectAmounts).
@@ -82,6 +99,21 @@ export class Preset {
   // the other way round without touching a single value it is written with.
   mirrorPan = false;
   mirrorTilt = false;
+
+  // How the fixtures of the preset are put in the order of a fan, which everything fanned out over them follows (the
+  // values of the steps, a gradient of colors and the effects, see fan): in the order of the preset, or by where they
+  // are on the stage, from the left to the right, from the front to the back or from the bottom to the top.
+  fanOrder = 'preset';
+
+  // the pattern the fixtures are put in for the chases and the fans in the order of the preset (see selection-pattern):
+  // so many fixtures in a group (1: each on its own), so many wings (1: none) and repeated every so many (0: not)
+  patternGroupSize = 1;
+  patternWings = 1;
+  patternEvery = 0;
+
+  // light the white LEDs of a fixture with red, green, blue and white with the white part of the colors of the preset
+  // (see emitter-color). New presets do, a preset written before the designer knew it doesn't.
+  emittersFromColor = false;
 
   // position offset, relative to the scene start
   // (undefined = start/end of the scene itself)
@@ -144,12 +176,21 @@ export class Preset {
       }
     }
 
+    // A sequence written before the designer knew a step length takes the one its steps
+    // are apart, so it keeps playing exactly as it did and changes speed as a whole.
+    this.stepsLengthMillis = data.stepsLengthMillis > 0 ? data.stepsLengthMillis : adoptStepsLength(this.steps);
+
     this.stepsLoop = data.stepsLoop === true;
     this.stepsLoopMillis = data.stepsLoopMillis ?? undefined;
     this.stepsPhasingMode = data.stepsPhasingMode || 'millis';
     this.stepsPhasingMillis = data.stepsPhasingMillis || 0;
     this.stepsPhasingCycles = data.stepsPhasingCycles ?? 1;
     this.stepsPhasingGroupSize = data.stepsPhasingGroupSize ?? 1;
+    this.stepsLengthMode = data.stepsLengthMode === 'beats' ? 'beats' : 'millis';
+    this.stepsBeatsPerMinute = data.stepsBeatsPerMinute > 0 ? data.stepsBeatsPerMinute : 120;
+    // a preset written before the steps could be played in another order plays them forward, like in Rocket Show
+    this.stepsOrder = data.stepsOrder || 'forward';
+    this.stepsSeed = data.stepsSeed ?? 1;
 
     if (data.effects) {
       for (const effect of data.effects) {
@@ -160,6 +201,9 @@ export class Preset {
           case 'pan-tilt':
             this.effects.push(new EffectPanTilt(effect));
             break;
+          case 'pixel':
+            this.effects.push(new EffectPixel(effect));
+            break;
         }
       }
     }
@@ -167,6 +211,15 @@ export class Preset {
     // a preset written before the designer knew the mirror does not mirror anything
     this.mirrorPan = data.mirrorPan === true;
     this.mirrorTilt = data.mirrorTilt === true;
+
+    // a preset written before the fans followed the stage fans in its own order
+    this.fanOrder = data.fanOrder || 'preset';
+    this.emittersFromColor = data.emittersFromColor === true;
+
+    // a preset written before the patterns puts its fixtures in its own order
+    this.patternGroupSize = data.patternGroupSize ?? 1;
+    this.patternWings = data.patternWings ?? 1;
+    this.patternEvery = data.patternEvery ?? 0;
 
     // a value missing or null keeps the default, like in Rocket Show
     this.startMillis = data.startMillis ?? undefined;
@@ -189,8 +242,6 @@ export class Preset {
     return (type === FixtureCapabilityType.Pan && this.mirrorPan) || (type === FixtureCapabilityType.Tilt && this.mirrorTilt);
   }
 
-  // the position the preset points its fixtures at on the passed capability: a mirrored
-  // axis is folded around the middle of its range, the rest is passed through
   public getMirroredValuePercentage(type: FixtureCapabilityType, valuePercentage: number): number {
     return this.mirrorsCapability(type) ? 1 - valuePercentage : valuePercentage;
   }

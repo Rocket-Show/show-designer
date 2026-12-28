@@ -1,5 +1,7 @@
 import { Injectable, NgZone, OnDestroy } from '@angular/core';
+import { Subject } from 'rxjs';
 import { Project } from '../models/project';
+import { getProjectState, untrackedProjectKeys } from '../models/project-state';
 import { ProjectLoadService } from './project-load.service';
 import { ProjectService } from './project.service';
 
@@ -26,24 +28,6 @@ export class UndoService implements OnDestroy {
   // behind.
   private static readonly typingMillis = 700;
 
-  // the parts of the project which are not undone, because they say what the user is
-  // looking at rather than what the show is, or because they identify the project on
-  // the server. They stay as they are through an undo and a redo.
-  private static readonly untrackedKeys = [
-    'id',
-    'shareToken',
-    'selectedPresetUuid',
-    'selectedSceneUuids',
-    'selectedStepUuid',
-    'selectedCompositionUuid',
-    'previewPreset',
-    'stepPreviewRunning',
-    'stepPreviewStartMillis',
-    'identifyFixtureUuids',
-    'resetFixtureUuids',
-    'lampOnFixtureUuids',
-  ];
-
   // a gesture of the pointer starts here. Everything it changes belongs to one step,
   // no matter how many values it moves on the way.
   private static readonly gestureStartEvents = ['mousedown', 'touchstart'];
@@ -53,6 +37,13 @@ export class UndoService implements OnDestroy {
 
   // the keyboard changes the project without a gesture around it
   private static readonly typingEvents = ['keydown', 'keyup', 'input', 'change'];
+
+  // fires, when another project has been loaded, created or imported, but not when an undo has put one back
+  readonly projectOpened = new Subject<void>();
+
+  // fires with the state of the project, once one has been opened and whenever it has changed since: by the user, by an
+  // undo or by a redo. Mostly outside of the zone of Angular.
+  readonly stateChanged = new Subject<string>();
 
   // the states to go back to, the one an undo returns to last
   private undoSteps: string[] = [];
@@ -121,23 +112,17 @@ export class UndoService implements OnDestroy {
     }
   }
 
+  // the state of the project the history knows of, none until a project which has just been opened came to a rest
+  get state(): string {
+    return this.currentState;
+  }
+
   get canUndo(): boolean {
     return this.undoSteps.length > 0;
   }
 
   get canRedo(): boolean {
     return this.redoSteps.length > 0;
-  }
-
-  // everything of the project an undo puts back
-  private serialize(project: Project): string {
-    const tracked = { ...project } as any;
-
-    for (const key of UndoService.untrackedKeys) {
-      delete tracked[key];
-    }
-
-    return JSON.stringify(tracked);
   }
 
   // let go of the oldest steps until the history fits again. The last one is always
@@ -187,7 +172,7 @@ export class UndoService implements OnDestroy {
       return;
     }
 
-    const state = this.serialize(this.projectService.project);
+    const state = getProjectState(this.projectService.project);
 
     if (state === this.currentState) {
       return;
@@ -203,6 +188,7 @@ export class UndoService implements OnDestroy {
     }
 
     this.currentState = state;
+    this.stateChanged.next(state);
   }
 
   // start over with the project as it is. The state it starts out with is only taken
@@ -213,21 +199,24 @@ export class UndoService implements OnDestroy {
     this.redoSteps = [];
     this.currentState = undefined;
 
+    this.projectOpened.next();
+
     this.ngZone.runOutsideAngular(() => this.scheduleCapture(UndoService.settleMillis));
   }
 
   private apply(state: string) {
-    const data = JSON.parse(state);
+    const project = new Project(JSON.parse(state));
 
-    // the parts which are not undone stay as they are (see untrackedKeys)
-    for (const key of UndoService.untrackedKeys) {
-      data[key] = (this.projectService.project as any)[key];
+    // The parts which are not undone stay as they are (see untrackedProjectKeys): also the ones a project read anew starts
+    // without, e.g. the faders held or where the timeline holds.
+    for (const key of untrackedProjectKeys) {
+      (project as any)[key] = (this.projectService.project as any)[key];
     }
 
     this.restoring = true;
 
     try {
-      this.projectLoadService.restoreProject(new Project(data));
+      this.projectLoadService.restoreProject(project);
     } finally {
       this.restoring = false;
     }
@@ -235,7 +224,8 @@ export class UndoService implements OnDestroy {
     // read the state back from the project rather than trusting the one written into
     // it, so that whatever a project does not carry through being read again cannot
     // look like the user changing something afterwards
-    this.currentState = this.serialize(this.projectService.project);
+    this.currentState = getProjectState(this.projectService.project);
+    this.stateChanged.next(this.currentState);
   }
 
   undo() {

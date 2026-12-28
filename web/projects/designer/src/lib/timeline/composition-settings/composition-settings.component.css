@@ -1,0 +1,21 @@
+/* the own tempo of the composition, as wide as the tempo in the bar of the timeline needs */
+.composition-tempo-input {
+  width: 90px;
+}
+
+/* The checkbox stands in the middle of the height of a field (28px, $sd-control-height of the designer), like the
+   label of its row, and its box in the middle of its text. */
+.composition-own-tempo {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+.composition-own-tempo .custom-control-label::before,
+.composition-own-tempo .custom-control-label::after {
+  top: calc(50% - 0.5rem);
+}
+
+.composition-time-signature {
+  width: 60px;
+}

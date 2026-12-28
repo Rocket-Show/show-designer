@@ -58,6 +58,17 @@ describe('the dialog services', () => {
     expect(answers).toEqual([true, false]);
   });
 
+  it('shows a warning in words of its own, with what is filled into them', () => {
+    TestBed.inject(WarningDialogService)
+      .show('designer.warning', { title: 'title', ok: 'yes', cancel: 'no', params: { name: 'Rock' } })
+      .subscribe();
+
+    expect(TestBed.inject(TranslateService).get).toHaveBeenCalledWith('designer.warning', { name: 'Rock' });
+    expect(content.title).toBe('title');
+    expect(content.okLabel).toBe('yes');
+    expect(content.cancelLabel).toBe('no');
+  });
+
   it('opens the fixture pool once at a time', () => {
     const service = TestBed.inject(FixturePoolService);
 

@@ -7,6 +7,7 @@ import { AccordionModule } from 'ngx-bootstrap/accordion';
 import { ModalModule } from 'ngx-bootstrap/modal';
 import { PopoverModule } from 'ngx-bootstrap/popover';
 import { TypeaheadModule } from 'ngx-bootstrap/typeahead';
+import { version } from 'projects/designer/package.json';
 import { DesignerModule } from 'projects/designer/src/public_api';
 import { AppHttpInterceptor } from 'src/app/app-http-interceptor/app-http-interceptor';
 import { AppComponent } from './app.component';
@@ -41,5 +42,6 @@ import { AppComponent } from './app.component';
 export class AppModule {}
 
 export function HttpLoaderFactory(http: HttpClient) {
-  return new TranslateHttpLoader(http, './assets/designer/i18n/', '.json');
+  // with the version, so that a browser doesn't show a new version with the texts it kept of the one before
+  return new TranslateHttpLoader(http, './assets/designer/i18n/', '.json?v=' + version);
 }

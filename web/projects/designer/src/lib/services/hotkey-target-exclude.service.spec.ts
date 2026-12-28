@@ -23,6 +23,48 @@ describe('HotkeyTargetExcludeService', () => {
     expect(service.excludeTyping({ target: document.createElement('textarea') })).toBe(true);
   }));
 
+  it('leaves the enter key to what it means something to', inject([HotkeyTargetExcludeService], (service: HotkeyTargetExcludeService) => {
+    const excluded = (name: string, attributes: { [name: string]: string } = {}) => {
+      const element = document.createElement(name);
+      Object.keys(attributes).forEach((attribute) => element.setAttribute(attribute, attributes[attribute]));
+      return service.excludeEnter({ target: element });
+    };
+
+    expect(service.excludeEnter({ target: document })).toBe(false);
+    expect(service.excludeEnter({ target: undefined })).toBe(false);
+    expect(excluded('div')).toBe(false);
+    expect(excluded('input', { type: 'checkbox' })).toBe(false);
+    expect(excluded('input', { type: 'range' })).toBe(false);
+
+    expect(excluded('input')).toBe(true);
+    expect(excluded('input', { type: 'color' })).toBe(true);
+    expect(excluded('textarea')).toBe(true);
+    expect(excluded('select')).toBe(true);
+    expect(excluded('span', { role: 'button' })).toBe(true);
+  }));
+
+  it('presses a button with the enter key only for a user who got there with the keyboard', inject(
+    [HotkeyTargetExcludeService],
+    (service: HotkeyTargetExcludeService) => {
+      const excluded = () => ['button', 'a'].map((name) => service.excludeEnter({ target: document.createElement(name) }));
+      expect(excluded()).toEqual([true, true]);
+
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      expect(excluded()).toEqual([false, false]);
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(excluded()).toEqual([false, false]);
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      expect(excluded()).toEqual([true, true]);
+
+      // it stops listening along with the designer
+      service.ngOnDestroy();
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      expect(excluded()).toEqual([true, true]);
+    }
+  ));
+
   it('keeps the keyboard where there is nothing to type into', inject(
     [HotkeyTargetExcludeService],
     (service: HotkeyTargetExcludeService) => {

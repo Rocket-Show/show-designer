@@ -35,13 +35,48 @@
     ></lib-app-color-picker>
   </div>
 
+  <!-- the order everything fanned out over the fixtures follows: the one of the preset, or where they are on the stage -->
+  <div class="form-group row">
+    <label class="col-lg-4 col-form-label" for="fanOrder">{{ 'designer.preset.settings-fan-order' | translate }}</label>
+    <div class="col-lg-7">
+      <select class="form-control" id="fanOrder" name="fanOrder" [ngModel]="fanOrder" (ngModelChange)="fanOrder = $event">
+        @for (order of fanOrders; track order) {
+        <option [value]="order">{{ 'designer.preset.settings-fan-order-' + order | translate }}</option>
+        }
+      </select>
+      <small class="form-text text-muted">{{ 'designer.preset.settings-fan-order-hint' | translate }}</small>
+    </div>
+  </div>
+
+  <!-- the pattern the fixtures are put in for the chases and the fans in the order of the preset -->
+  <div class="form-group row">
+    <label class="col-lg-4 col-form-label">{{ 'designer.preset.settings-pattern' | translate }}</label>
+    <div class="col-lg-8">
+      <div class="d-flex flex-wrap align-items-center pattern-fields">
+        <label class="mr-2 mb-0" for="patternGroupSize">{{ 'designer.preset.settings-pattern-groups' | translate }}</label>
+        <input
+          type="text"
+          class="form-control pattern-field mr-4"
+          id="patternGroupSize"
+          name="patternGroupSize"
+          [(ngModel)]="patternGroupSize"
+        />
+        <label class="mr-2 mb-0" for="patternWings">{{ 'designer.preset.settings-pattern-wings' | translate }}</label>
+        <input type="text" class="form-control pattern-field mr-4" id="patternWings" name="patternWings" [(ngModel)]="patternWings" />
+        <label class="mr-2 mb-0" for="patternEvery">{{ 'designer.preset.settings-pattern-every' | translate }}</label>
+        <input type="text" class="form-control pattern-field" id="patternEvery" name="patternEvery" [(ngModel)]="patternEvery" />
+      </div>
+      <small class="form-text text-muted">{{ 'designer.preset.settings-pattern-hint' | translate }}</small>
+    </div>
+  </div>
+
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.preset.settings-start' | translate }}</label>
     <div class="col-lg-8 d-flex align-items-center">
-      <input type="text" class="form-control sd-time-field" [ngModel]="startMillis" (ngModelChange)="startMillis = $event" />
+      <input type="text" class="form-control sd-time-field" [ngModel]="startSeconds" (ngModelChange)="startSeconds = $event" />
 
       <div class="ml-2">
-        {{ 'designer.misc.ms' | translate }}
+        {{ 'designer.misc.seconds' | translate }}
       </div>
     </div>
   </div>
@@ -49,10 +84,10 @@
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.preset.settings-end' | translate }}</label>
     <div class="col-lg-8 d-flex align-items-center">
-      <input type="text" class="form-control sd-time-field" [ngModel]="endMillis" (ngModelChange)="endMillis = $event" />
+      <input type="text" class="form-control sd-time-field" [ngModel]="endSeconds" (ngModelChange)="endSeconds = $event" />
 
       <div class="ml-2">
-        {{ 'designer.misc.ms' | translate }}
+        {{ 'designer.misc.seconds' | translate }}
       </div>
     </div>
   </div>
@@ -60,10 +95,10 @@
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.preset.settings-fade-in' | translate }}</label>
     <div class="col-lg-8 d-flex flex-wrap align-items-center">
-      <input type="text" class="form-control sd-time-field" [ngModel]="fadeInMillis" (ngModelChange)="fadeInMillis = $event" />
+      <input type="text" class="form-control sd-time-field" [ngModel]="fadeInSeconds" (ngModelChange)="fadeInSeconds = $event" />
 
       <div class="ml-2">
-        {{ 'designer.misc.ms' | translate }}
+        {{ 'designer.misc.seconds' | translate }}
       </div>
 
       <select class="form-control sd-time-field ml-4" [ngModel]="fadeInCurve" (ngModelChange)="fadeInCurve = $event">
@@ -85,10 +120,10 @@
   <div class="form-group row">
     <label class="col-lg-4 col-form-label">{{ 'designer.preset.settings-fade-out' | translate }}</label>
     <div class="col-lg-8 d-flex flex-wrap align-items-center">
-      <input type="text" class="form-control sd-time-field" [ngModel]="fadeOutMillis" (ngModelChange)="fadeOutMillis = $event" />
+      <input type="text" class="form-control sd-time-field" [ngModel]="fadeOutSeconds" (ngModelChange)="fadeOutSeconds = $event" />
 
       <div class="ml-2">
-        {{ 'designer.misc.ms' | translate }}
+        {{ 'designer.misc.seconds' | translate }}
       </div>
 
       <select class="form-control sd-time-field ml-4" [ngModel]="fadeOutCurve" (ngModelChange)="fadeOutCurve = $event">

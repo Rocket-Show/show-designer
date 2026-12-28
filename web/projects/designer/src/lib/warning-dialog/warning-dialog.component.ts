@@ -13,6 +13,10 @@ export class WarningDialogComponent implements OnInit {
 
   message: string;
 
+  title = 'designer.misc.warning';
+  okLabel = 'designer.misc.ok';
+  cancelLabel = 'designer.misc.cancel';
+
   constructor(private bsModalRef: BsModalRef) {}
 
   ngOnInit() {

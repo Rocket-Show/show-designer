@@ -17,22 +17,60 @@
   <span class="preview-off-title">{{ 'designer.preview.hidden' | translate }}</span>
   <span>{{ 'designer.preview.hidden-hint' | translate }}</span>
 </div>
+} @else if (enginePreviewService.state === 'missing' || enginePreviewService.state === 'failed' || enginePreviewService.unplayable) {
+<!-- the lighting engine lights the stage: without it, it stays dark, and says why -->
+<div class="preview-off preview-engine-off" role="status">
+  <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
+  <span class="preview-off-title">{{
+    (enginePreviewService.unplayable ? 'designer.preview.engine-unplayable' : 'designer.preview.engine-missing') | translate
+  }}</span>
+  <span>{{
+    (enginePreviewService.unplayable ? 'designer.preview.engine-unplayable-hint' : 'designer.preview.engine-missing-hint') | translate
+  }}</span>
+  @if (enginePreviewService.unplayable) {
+  <!-- what the compiler of the engine says, for the support -->
+  <small class="preview-engine-reason">{{ enginePreviewService.unplayable }}</small>
+  }
+</div>
 } @if (projectService.project) {
 <div class="preview-chrome">
   <!-- what the preview is playing, and which preset is being edited. The scenes carry
        the same icon the scene tree gives them, the solo preset the one of the switch
        which puts it on its own. -->
   <div class="preview-target">
+    @if (previewService.aiPreviewScene; as aiScene) {
+    <!-- a scene of the AI looks, played before it is added -->
+    <i class="fa fa-fw fa-magic" aria-hidden="true"></i>
+    <span class="preview-target-type">{{ 'designer.preview.ai' | translate }}</span>
+    <span class="preview-target-name">{{ aiScene.name }}</span>
+    <span class="preview-ai-badge">{{ 'designer.preview.ai-not-added' | translate }}</span>
+    } @else {
     <i class="fa fa-fw" [class.fa-headphones]="soloPreset()" [class.fa-picture-o]="!soloPreset()" aria-hidden="true"></i>
     <span class="preview-target-type">{{ (soloPreset() ? 'designer.preview.solo' : 'designer.preview.scene') | translate }}</span>
     <span class="preview-target-name">{{ previewName() }}</span>
+    }
   </div>
+
+  <!-- the glow around the lights, which costs a bit of performance -->
+  @if (!previewHidden) {
+  <a
+    href="#"
+    class="preview-chrome-button preview-glow-button"
+    [class.preview-chrome-button-on]="previewService.glowing"
+    popover="{{ (previewService.glowing ? 'designer.preview.glow-off' : 'designer.preview.glow-on') | translate }}"
+    container="body"
+    placement="left"
+    triggers="mouseenter:mouseleave"
+    (click)="switchGlow(); (false)"
+    ><i class="fa fa-fw fa-sun-o" aria-hidden="true"></i
+  ></a>
+  }
 
   <!-- rendering the stage is the most expensive thing on the screen, so it can be
        turned off while nobody is looking at it -->
   <a
     href="#"
-    class="preview-chrome-button"
+    class="preview-chrome-button preview-hide-button"
     popover="{{ (previewHidden ? 'designer.preview.show' : 'designer.preview.hide') | translate }}"
     container="body"
     placement="left"

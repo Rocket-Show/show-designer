@@ -6,6 +6,8 @@ import { ToastrService } from 'ngx-toastr';
 import { Observable, Subject } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { Project } from '../models/project';
+import { getProjectState } from '../models/project-state';
+import { playedValues } from '../models/played-values';
 import { Scene } from '../models/scene';
 import { UserService } from './user.service';
 import { ConfigService } from './config.service';
@@ -19,10 +21,14 @@ export class ProjectService {
   public project: Project;
 
   // the project-file versions used in this version of the designer (older ones will be migrated, newer ones are not supported)
-  public currentProjectVersion = 10;
+  public currentProjectVersion = 11;
 
   // fires, when another project has been loaded, created or imported
   public projectChanged: Subject<void> = new Subject<void>();
+
+  // fires, when a project has been saved, with the state of it which was sent (see getProjectState): the user may have
+  // gone on working on it meanwhile
+  public projectSaved: Subject<{ uuid: string; state: string }> = new Subject<{ uuid: string; state: string }>();
 
   constructor(
     private http: HttpClient,
@@ -78,13 +84,14 @@ export class ProjectService {
   // The presets carry the values of their first step on themselves as well. A Rocket
   // Show which does not know steps yet reads those, so an old player shows the first
   // step of a preset instead of leaving the stage dark. Written on the way out only:
-  // the steps are what a project is loaded from.
+  // the steps are what a project is loaded from. Without the values turned off, which
+  // an old player would play (see played-values).
   writeCompatibilityValues(project: Project) {
     for (const preset of project.presets) {
       const step = preset.steps[0];
 
-      preset.fixtureChannelValues = step ? step.fixtureChannelValues.slice() : [];
-      preset.fixtureCapabilityValues = step ? step.fixtureCapabilityValues.slice() : [];
+      preset.fixtureChannelValues = step ? playedValues(step.fixtureChannelValues).slice() : [];
+      preset.fixtureCapabilityValues = step ? playedValues(step.fixtureCapabilityValues).slice() : [];
     }
   }
 
@@ -98,6 +105,8 @@ export class ProjectService {
       project.universes = this.configService.universes;
     }
 
+    const saved = { uuid: project.uuid, state: getProjectState(project) };
+
     this.saveApi(project).subscribe(
       () => {
         const msg = 'designer.project.save-success';
@@ -108,6 +117,7 @@ export class ProjectService {
         });
 
         this.userService.setAutoLoadProject(project);
+        this.projectSaved.next(saved);
       },
       (response) => {
         const msg = 'designer.project.save-error';

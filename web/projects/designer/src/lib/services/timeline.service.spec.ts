@@ -7,6 +7,8 @@ import { ToastrModule } from 'ngx-toastr';
 import WaveSurfer from 'wavesurfer.js';
 
 import { Composition } from '../models/composition';
+import { CompositionMarker } from '../models/composition-marker';
+import { ExternalComposition } from '../models/external-composition';
 import { Preset } from '../models/preset';
 import { Project } from '../models/project';
 import { Scene } from '../models/scene';
@@ -17,7 +19,7 @@ import { LivePreviewService } from './live-preview.service';
 import { PresetService } from './preset.service';
 import { ProjectService } from './project.service';
 import { SceneService } from './scene.service';
-import { TimelineService } from './timeline.service';
+import { startOfData, TimelineService } from './timeline.service';
 
 // An audio file which cannot be read says nothing about the show written over it: the
 // composition holds the scenes played along the song, so it stays where it is and only
@@ -74,6 +76,17 @@ describe('TimelineService with an audio file which cannot be read', () => {
     expect(service.loadingAudioFile).toBe(false);
   });
 
+  it('keeps what the browser said, for the user to tell support', () => {
+    (service as any).audioFileLoadFailed(new TypeError('Failed to fetch'));
+    expect(service.audioFileErrorDetail).toBe('Failed to fetch');
+
+    (service as any).audioFileLoadFailed('Error decoding audiobuffer');
+    expect(service.audioFileErrorDetail).toBe('Error decoding audiobuffer');
+
+    service.destroyWaveSurfer();
+    expect(service.audioFileErrorDetail).toBe('');
+  });
+
   it('forgets the missing file again once another composition is selected', () => {
     (service as any).audioFileLoadFailed(new Error('could not read the file'));
     service.destroyWaveSurfer();
@@ -95,6 +108,152 @@ describe('TimelineService with an audio file which cannot be read', () => {
 
 // The tracks are layered like the presets of a scene: the topmost one is on top. The presets
 // are handed out from the bottom up, so the ones handed out later overwrite the earlier ones.
+describe('TimelineService loading the audio file of a composition', () => {
+  let service: TimelineService;
+  let http: HttpTestingController;
+  let waveSurfer: any;
+  let decode: (data: ArrayBuffer, resolve: (buffer: any) => void, reject: (error: any) => void) => void;
+
+  const url = 'https://api.example.com/composition-files/?file=composition-1.mp3';
+  const decoded = { duration: 3 };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+    http = TestBed.inject(HttpTestingController);
+
+    // a WaveSurfer decoding at the rate of a sound output at 48 kHz
+    decode = (data, resolve) => resolve(decoded);
+    waveSurfer = {
+      backend: { ac: { sampleRate: 48000 }, decodeArrayBuffer: (data, resolve, reject) => decode(data, resolve, reject) },
+      loadDecodedBuffer: jasmine.createSpy('loadDecodedBuffer'),
+      destroy: () => {},
+    };
+    service.waveSurfer = waveSurfer;
+    service.loadingAudioFile = true;
+  });
+
+  function answer(body: string, init: ResponseInit = { status: 200, headers: { 'Content-Type': 'audio/mpeg' } }) {
+    return spyOn(window, 'fetch').and.callFake(async () => new Response(body, init));
+  }
+
+  it('hands the decoded file to WaveSurfer, downloaded with the cookies of the API', async () => {
+    const fetch = answer('ID3 audio');
+
+    await (service as any).loadAudioFile(waveSurfer, url, true);
+
+    expect(fetch).toHaveBeenCalledWith(url, jasmine.objectContaining({ credentials: 'include' }));
+    expect(waveSurfer.loadDecodedBuffer).toHaveBeenCalledWith(decoded);
+    expect(service.audioFileError).toBe(false);
+    http.expectNone('client-problem');
+  });
+
+  it('tells the user and the API what arrived when the browser could not decode it', async () => {
+    // a virus scanner handing over a page of its own instead of the file
+    answer('<!DOCTYPE html><html>Blocked</html>', { status: 200, headers: { 'Content-Type': 'text/html', 'Content-Length': '35' } });
+    decode = (data, resolve, reject) => reject(new DOMException('Unable to decode audio data', 'EncodingError'));
+
+    await (service as any).loadAudioFile(waveSurfer, url, true);
+
+    expect(service.audioFileError).toBe(true);
+    expect(service.audioFileErrorDetail).toBe('EncodingError: Unable to decode audio data');
+    expect(service.loadingAudioFile).toBe(false);
+    expect(waveSurfer.loadDecodedBuffer).not.toHaveBeenCalled();
+
+    const report = http.expectOne('client-problem');
+    expect(report.request.method).toBe('POST');
+    expect(report.request.body).toEqual({
+      problem: 'audio-file',
+      stage: 'decode',
+      file: 'composition-1.mp3',
+      status: 200,
+      contentType: 'text/html',
+      contentLength: '35',
+      receivedBytes: 35,
+      start: '<!DOCTYPE html><',
+      sampleRate: 48000,
+      error: 'EncodingError: Unable to decode audio data',
+    });
+    report.flush(null);
+  });
+
+  it('says so when the decoding failed without a reason, as in Safari', async () => {
+    answer('ID3 audio');
+    decode = (data, resolve, reject) => reject(null);
+
+    await (service as any).loadAudioFile(waveSurfer, url, true);
+
+    expect(service.audioFileErrorDetail).toBe('Error decoding audiobuffer');
+    http.expectOne('client-problem').flush(null);
+  });
+
+  it('tells the user and the API when the file could not be downloaded', async () => {
+    spyOn(window, 'fetch').and.callFake(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    await (service as any).loadAudioFile(waveSurfer, url, true);
+
+    expect(service.audioFileErrorDetail).toBe('Failed to fetch');
+    const report = http.expectOne('client-problem');
+    expect(report.request.body).toEqual({ problem: 'audio-file', stage: 'download', file: 'composition-1.mp3', error: 'Failed to fetch' });
+    report.flush(null);
+  });
+
+  it('tells the user and the API when the server did not hand the file out', async () => {
+    answer('{"error":"no-file"}', { status: 404, headers: { 'Content-Type': 'application/json' } });
+
+    await (service as any).loadAudioFile(waveSurfer, url, true);
+
+    expect(service.audioFileErrorDetail).toBe('HTTP error status: 404');
+    expect(http.expectOne('client-problem').request.body).toEqual(jasmine.objectContaining({ stage: 'download', status: 404 }));
+  });
+
+  it('reports nothing to Rocket Show, which has no such report', async () => {
+    spyOn(window, 'fetch').and.callFake(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    await (service as any).loadAudioFile(waveSurfer, 'file/get?name=Song.mp3&type=AUDIO', false);
+
+    expect(service.audioFileError).toBe(true);
+    http.expectNone('client-problem');
+  });
+
+  it('forgets the file once another composition is selected while it loads', async () => {
+    let started: () => void;
+    const fetchStarted = new Promise<void>((resolve) => (started = resolve));
+    spyOn(window, 'fetch').and.callFake(
+      (input, init) =>
+        new Promise((resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new DOMException('The user aborted a request.', 'AbortError')));
+          started();
+        })
+    );
+
+    const loading = (service as any).loadAudioFile(waveSurfer, url, true);
+    await fetchStarted;
+    service.destroyWaveSurfer();
+    await loading;
+
+    expect(service.audioFileError).toBe(false);
+    expect(waveSurfer.loadDecodedBuffer).not.toHaveBeenCalled();
+    http.expectNone('client-problem');
+  });
+});
+
+describe('the first bytes of an audio file', () => {
+  it('shows them as text, other bytes as dots', () => {
+    expect(startOfData(new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0xff]).buffer)).toBe('ID3...');
+    expect(startOfData(new TextEncoder().encode('<!DOCTYPE html><html><body>').buffer)).toBe('<!DOCTYPE html><');
+    expect(startOfData(new ArrayBuffer(0))).toBe('');
+  });
+});
+
 describe('TimelineService playing the tracks of a composition', () => {
   let service: TimelineService;
   let projectService: ProjectService;
@@ -404,6 +563,159 @@ describe('TimelineService without an audio file', () => {
   });
 });
 
+// The analysis of the audio of the composition the pixel effects follow: worked out the first time one asks for it
+describe('TimelineService analyzing the audio of a composition', () => {
+  let service: TimelineService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+  });
+
+  it('analyzes the audio once a pixel effect asks for it, and forgets it with the composition', async () => {
+    // a tenth of a second of a loud sine
+    const samples = new Float32Array(4800).map((_, i) => Math.sin(i / 10));
+    (service as any).waveSurfer = {
+      backend: { buffer: { sampleRate: 48000, numberOfChannels: 1, length: samples.length, getChannelData: () => samples } },
+      destroy: () => {},
+    };
+
+    // nothing yet, while it is analyzed
+    expect(service.audioFrames).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(service.audioFrames(2)[0]).toBeGreaterThan(-10);
+    expect(service.audioFrames(99)).toBeUndefined();
+
+    service.destroyWaveSurfer();
+    expect(service.audioFrames).toBeUndefined();
+  });
+});
+
+// The audio buses of Rocket Show a pixel effect can follow, and the files of a composition playing on them, analyzed
+describe('TimelineService analyzing the audio buses of Rocket Show', () => {
+  let service: TimelineService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  // a WAV file of 16 bits in one channel
+  function wav(samples: Float32Array, sampleRate = 48000): ArrayBuffer {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    const text = (offset: number, value: string) => value.split('').forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+
+    text(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    text(8, 'WAVE');
+    text(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+    samples.forEach((sample, i) => view.setInt16(44 + i * 2, Math.round(sample * 32767), true));
+
+    return buffer;
+  }
+
+  async function analyzed(buses: string[]) {
+    for (let attempt = 0; attempt < 100 && !service.audioFramesFor(buses); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    return service.audioFramesFor(buses);
+  }
+
+  it('loads the buses once, when the designer runs in Rocket Show', () => {
+    expect(service.audioBuses).toEqual([]);
+    http.expectNone('audio-buses');
+
+    service.externalCompositionsAvailable = true;
+    expect(service.audioBuses).toEqual([]);
+    http.expectOne('audio-buses').flush([{ uuid: 'music', name: 'Music' }, { uuid: 'click' }]);
+
+    expect(service.audioBuses).toEqual([
+      { uuid: 'music', name: 'Music' },
+      { uuid: 'click', name: '' },
+    ]);
+    http.expectNone('audio-buses');
+  });
+
+  it('offers no buses where Rocket Show cannot tell them', () => {
+    spyOn(console, 'error');
+    service.externalCompositionsAvailable = true;
+    expect(service.audioBuses).toEqual([]);
+    http.expectOne('audio-buses').flush(null, { status: 500, statusText: 'Server Error' });
+
+    expect(service.audioBuses).toEqual([]);
+    http.expectNone('audio-buses');
+  });
+
+  it('analyzes the files of the composition playing on the buses an effect follows, mixed', async () => {
+    // all buses, or no files known, follow the audio file of the composition
+    expect(service.previewsAudioBuses()).toBe(false);
+    expect(service.audioFramesFor(['drums'])).toBe(service.audioFrames);
+
+    service.externalComposition = new ExternalComposition({
+      compositionFileList: [
+        { audioFile: { name: 'Drums.wav', outputBusUuid: 'drums', offsetMillis: 50, volume: 0.5 } },
+        { audioFile: { name: 'Click.wav', outputBusUuid: 'click' } },
+        // a file which loops or is switched off isn't analyzed in Rocket Show either
+        { audioFile: { name: 'Loop.wav', outputBusUuid: 'drums', loop: true } },
+        { audioFile: { name: 'Off.wav', outputBusUuid: 'drums', active: false } },
+        { midiFile: { name: 'Lights.mid' } },
+        null,
+      ],
+    });
+
+    expect(service.previewsAudioBuses()).toBe(true);
+    expect(service.externalComposition.audioFiles.map((file) => [file.name, file.busUuid, file.offsetMillis, file.volume])).toEqual([
+      ['Drums.wav', 'drums', 50, 0.5],
+      ['Click.wav', 'click', 0, 1],
+    ]);
+    expect(service.audioFramesFor([])).toBe(service.audioFrames);
+
+    // the drums: a tenth of a second of a loud sine, starting 50 ms in
+    expect(service.audioFramesFor(['drums'])).toBeUndefined();
+    expect(service.audioFramesFor(['drums'])).toBeUndefined();
+    http.expectOne('file/get?name=Drums.wav&type=AUDIO').flush(wav(new Float32Array(4800).map((_, i) => Math.sin(i / 10))));
+    const drums = await analyzed(['drums']);
+
+    expect(drums(0)[0]).toBe(-100);
+    expect(drums(4)[0]).toBeGreaterThan(-20);
+    expect(drums(99)).toBeUndefined();
+
+    // a bus without files is silent
+    const silent = await analyzed(['nothing']);
+    expect(silent(3)).toBeUndefined();
+
+    // a file Rocket Show can't hand over leaves nothing to follow
+    spyOn(console, 'error');
+    service.audioFramesFor(['click']);
+    http.expectOne('file/get?name=Click.wav&type=AUDIO').flush(null, { status: 404, statusText: 'Not Found' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(console.error).toHaveBeenCalled();
+    expect(service.audioFramesFor(['click'])).toBeUndefined();
+  });
+});
+
 describe('TimelineService showing times', () => {
   let service: TimelineService;
 
@@ -440,6 +752,7 @@ describe('TimelineService playing along an audio file', () => {
   let configService: ConfigService;
   let livePreviewService: LivePreviewService;
   let waveSurfer: FakeWaveSurfer;
+  let loadAudioFile: jasmine.Spy;
 
   class FakeWaveSurfer {
     handlers: { [event: string]: (argument?: any) => void } = {};
@@ -447,7 +760,6 @@ describe('TimelineService playing along an audio file', () => {
     currentTime = 0;
     duration = 0;
     backend = { buffer: new AudioBuffer({ length: 8000, sampleRate: 8000, numberOfChannels: 1 }) };
-    load = jasmine.createSpy('load');
     play = jasmine.createSpy('play');
     pause = jasmine.createSpy('pause');
     destroy = jasmine.createSpy('destroy');
@@ -482,6 +794,8 @@ describe('TimelineService playing along an audio file', () => {
 
     waveSurfer = new FakeWaveSurfer();
     spyOn(WaveSurfer, 'create').and.callFake(() => waveSurfer as any);
+    // the file is not downloaded: the tests let WaveSurfer say that it is ready
+    loadAudioFile = spyOn(service as any, 'loadAudioFile').and.returnValue(Promise.resolve());
 
     projectService.project = new Project();
     const composition = new Composition();
@@ -516,7 +830,16 @@ describe('TimelineService playing along an audio file', () => {
     expect(service.loadingAudioFile).toBe(true);
     tick();
 
-    expect(waveSurfer.load).toHaveBeenCalledWith('https://show/api/composition-files/?file=song.mp3');
+    expect(loadAudioFile).toHaveBeenCalledWith(waveSurfer, 'https://show/api/composition-files/?file=song.mp3', true);
+  }));
+
+  it('loads the audio file the server stored with its extension in lower case', fakeAsync(() => {
+    projectService.project.compositions[0].audioFileName = 'Track 01.MP3';
+
+    service.selectCompositionIndex(0);
+    tick();
+
+    expect(loadAudioFile).toHaveBeenCalledWith(waveSurfer, 'https://show/api/composition-files/?file=song.mp3', true);
   }));
 
   it('loads the audio file of a composition from the media library of Rocket Show, named for an address', fakeAsync(() => {
@@ -525,7 +848,8 @@ describe('TimelineService playing along an audio file', () => {
     service.selectCompositionIndex(0);
     tick();
 
-    expect(waveSurfer.load).toHaveBeenCalledWith('https://show/api/file/get?name=Rock%20%26%20Roll%20%231.mp3&type=AUDIO');
+    // Rocket Show has no report of a problem with the file
+    expect(loadAudioFile).toHaveBeenCalledWith(waveSurfer, 'https://show/api/file/get?name=Rock%20%26%20Roll%20%231.mp3&type=AUDIO', false);
   }));
 
   it('lasts as long as the song, once it has been read', fakeAsync(() => {
@@ -546,6 +870,23 @@ describe('TimelineService playing along an audio file', () => {
     expect(service.peaks.length).toBe(TimelineService.peaksPerSecond);
     expect(service.currentTime).toBe('00:00.000');
     expect(ready).toHaveBeenCalled();
+  }));
+
+  it('leaves a song alone which was let go of before it could be read', fakeAsync(() => {
+    service.selectCompositionIndex(0);
+    tick();
+    const ready = jasmine.createSpy('ready');
+    service.waveSurferReady.subscribe(ready);
+
+    waveSurfer.isReady = true;
+    waveSurfer.duration = 60;
+    waveSurfer.handlers.ready();
+    // another composition, or the designer closed, before the file was read
+    service.destroyWaveSurfer();
+    tick();
+
+    expect(service.duration).toBeUndefined();
+    expect(ready).not.toHaveBeenCalled();
   }));
 
   it('plays and pauses the song, Rocket Show along with it', fakeAsync(() => {
@@ -653,6 +994,46 @@ describe('TimelineService playing along an audio file', () => {
     expect([pastTheEnd.startMillis, pastTheEnd.endMillis]).toEqual([60000 - TimelineService.minRegionMillis, 60000]);
   }));
 
+  it('pauses the song right at a hold point, and plays it on from there with GO', fakeAsync(() => {
+    let now = 0;
+    spyOn(performance, 'now').and.callFake(() => now);
+    projectService.project.compositions[0].markers.push(
+      new CompositionMarker({ uuid: 'hold', name: 'Bridge', positionMillis: 2000, type: 'hold' })
+    );
+    load();
+
+    service.play();
+    waveSurfer.handlers.play();
+    tick(0);
+    waveSurfer.currentTime = 2.03;
+    tick(40);
+
+    expect(service.holding).toBe(true);
+    expect(service.playState).toBe('playing');
+    expect(waveSurfer.pause).toHaveBeenCalled();
+    expect(waveSurfer.seekTo).toHaveBeenCalledWith(2000 / 60000);
+    expect(service.getCurrentMillis()).toBeCloseTo(2000, 6);
+    expect(livePreviewService.previewLive).toHaveBeenCalledWith('Rock & Roll', 2000);
+    expect(livePreviewService.stopPreviewPlay).not.toHaveBeenCalled();
+
+    // the song is paused, while the time held keeps growing
+    waveSurfer.handlers.pause();
+    now += 400;
+    tick(40);
+    expect(service.holds).toEqual([{ positionMillis: 2000, heldMillis: 400 }]);
+
+    service.go();
+    waveSurfer.currentTime = 2.5;
+    tick(40);
+
+    expect(waveSurfer.play).toHaveBeenCalledTimes(2);
+    expect(service.holding).toBe(false);
+    expect(service.currentTime).toBe('00:02.500');
+    expect(service.holds).toEqual([{ positionMillis: 2000, heldMillis: 400 }]);
+
+    service.pause();
+  }));
+
   it('destroys the player of the song left', fakeAsync(() => {
     load();
     service.play();
@@ -664,6 +1045,378 @@ describe('TimelineService playing along an audio file', () => {
     expect(service.playState).toBe('paused');
     expect(service.peaks.length).toBe(0);
   }));
+});
+
+// The hold points of a composition: the playback stops at each one it comes to and waits for GO there, while the
+// effects and the steps of the clips spanning it run on (see getHeldMillis). The labels only mark a point in time.
+describe('TimelineService holding at the hold points', () => {
+  let service: TimelineService;
+  let projectService: ProjectService;
+  let previewLive: jasmine.Spy;
+  let now: number;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+    projectService = TestBed.inject(ProjectService);
+    previewLive = spyOn(TestBed.inject(LivePreviewService), 'previewLive');
+    spyOn(TestBed.inject(LivePreviewService), 'stopPreviewPlay');
+
+    now = 1000;
+    spyOn(performance, 'now').and.callFake(() => now);
+
+    projectService.project = new Project({
+      scenes: [{ uuid: 'scene', name: 'Scene' }],
+      compositions: [
+        {
+          uuid: 'composition',
+          name: 'Song One',
+          syncType: 'none',
+          scenePlaybackRegions: [{ sceneUuid: 'scene', startMillis: 0, endMillis: 10000 }],
+          markers: [
+            { uuid: 'intro', name: 'Intro', positionMillis: 1000, type: 'label' },
+            { uuid: 'verse', name: 'Verse', positionMillis: 3000, type: 'hold' },
+            { uuid: 'chorus', name: 'Chorus', positionMillis: 6000, type: 'hold' },
+          ],
+        },
+      ],
+    });
+
+    service.selectCompositionIndex(0);
+  });
+
+  afterEach(() => {
+    service.destroyWaveSurfer();
+  });
+
+  // the clock moves on, and the playback follows it (as it does every few frames while it plays)
+  function run(millis: number) {
+    now += millis;
+    (service as any).followPlayback();
+  }
+
+  it('passes the labels, and stops at a hold point, right on it', () => {
+    service.play();
+    run(2000);
+    expect(service.holding).toBe(false);
+    expect(service.getCurrentMillis()).toBe(2000);
+
+    run(1040);
+
+    expect(service.holding).toBe(true);
+    expect(service.heldMarker.name).toBe('Verse');
+    expect(service.playState).toBe('playing');
+    expect(service.getCurrentMillis()).toBe(3000);
+    expect(service.currentTime).toBe('00:03.000');
+    expect(service.holds).toEqual([{ positionMillis: 3000, heldMillis: 0 }]);
+  });
+
+  it('keeps the position while it holds, and the time held growing', () => {
+    service.play();
+    run(3040);
+
+    run(5000);
+    expect(service.getCurrentMillis()).toBe(3000);
+    expect(service.holds).toEqual([{ positionMillis: 3000, heldMillis: 5000 }]);
+
+    // the preview asks for it in each frame it draws
+    now += 16;
+    service.updateHeldMillis();
+    expect(service.holds[0].heldMillis).toBe(5016);
+  });
+
+  it('goes on from the hold point with GO, the time held staying as long as it has been', () => {
+    service.play();
+    run(3040);
+    run(5000);
+
+    service.go();
+    run(1000);
+
+    expect(service.holding).toBe(false);
+    expect(service.heldMarker).toBeUndefined();
+    expect(service.getCurrentMillis()).toBe(4000);
+    expect(service.holds).toEqual([{ positionMillis: 3000, heldMillis: 5000 }]);
+  });
+
+  it('takes play for GO while it holds', () => {
+    service.play();
+    run(3040);
+
+    service.play();
+    run(500);
+
+    expect(service.holding).toBe(false);
+    expect(service.getCurrentMillis()).toBe(3500);
+  });
+
+  it('holds at each hold point it comes to, also at two passed between two updates', () => {
+    projectService.project.compositions[0].markers[2].positionMillis = 3020;
+
+    service.play();
+    run(3100);
+    expect(service.heldMarker.name).toBe('Verse');
+
+    run(1000);
+    service.go();
+    run(40);
+
+    expect(service.heldMarker.name).toBe('Chorus');
+    expect(service.getCurrentMillis()).toBe(3020);
+    expect(service.holds).toEqual([
+      { positionMillis: 3000, heldMillis: 1000 },
+      { positionMillis: 3020, heldMillis: 0 },
+    ]);
+  });
+
+  it('does not hold at a hold point it is started from', () => {
+    service.seekToMillis(3000);
+
+    service.play();
+    run(500);
+
+    expect(service.holding).toBe(false);
+    expect(service.getCurrentMillis()).toBe(3500);
+  });
+
+  it('does not hold at a hold point past the end', () => {
+    projectService.project.compositions[0].markers[2].positionMillis = 12000;
+
+    service.seekToMillis(4000);
+    service.play();
+    run(6040);
+    (service as any).stopClockAtTheEnd();
+
+    expect(service.holding).toBe(false);
+    expect(service.playState).toBe('paused');
+    expect(service.getCurrentMillis()).toBe(10000);
+  });
+
+  it('keeps the holds when it is paused and played on, and starts over when it is played from the start', () => {
+    service.play();
+    run(3040);
+    run(2000);
+    service.go();
+    run(500);
+
+    service.pause();
+    service.play();
+    run(100);
+    expect(service.holds).toEqual([{ positionMillis: 3000, heldMillis: 2000 }]);
+
+    service.rewind();
+    expect(service.holds).toEqual([]);
+
+    service.play();
+    run(3040);
+    expect(service.holds).toEqual([{ positionMillis: 3000, heldMillis: 0 }]);
+  });
+
+  it('stops holding when it is paused, with the time held so far', () => {
+    service.play();
+    run(3040);
+    run(1500);
+
+    service.pause();
+    run(1000);
+
+    expect(service.holding).toBe(false);
+    expect(service.playState).toBe('paused');
+    expect(service.getCurrentMillis()).toBe(3000);
+    expect(service.holds).toEqual([{ positionMillis: 3000, heldMillis: 1500 }]);
+
+    // played on from the hold point, it does not hold there again
+    service.play();
+    run(500);
+    expect(service.holding).toBe(false);
+    expect(service.getCurrentMillis()).toBe(3500);
+  });
+
+  it('starts over when it is moved, and stands where it has been moved to, if it held', () => {
+    service.play();
+    run(1000);
+    service.seekToMillis(2900);
+    run(140);
+    expect(service.holding).toBe(true);
+
+    service.seekToMillis(5000);
+    run(1000);
+
+    expect(service.holding).toBe(false);
+    expect(service.playState).toBe('paused');
+    expect(service.getCurrentMillis()).toBe(5000);
+    expect(service.holds).toEqual([]);
+  });
+
+  it('starts over with another composition', () => {
+    service.play();
+    run(3040);
+
+    service.selectCompositionIndex(0);
+
+    expect(service.holding).toBe(false);
+    expect(service.holds).toEqual([]);
+  });
+
+  it('lets the live preview hold along with it', () => {
+    const project = projectService.project;
+
+    service.play();
+    expect(project.previewHolding).toBe(false);
+
+    previewLive.calls.reset();
+    run(3040);
+    expect(project.previewHolding).toBe(true);
+    expect(project.previewHolds).toEqual([{ positionMillis: 3000, heldMillis: 0 }]);
+    expect(previewLive.calls.allArgs()).toEqual([['Song One', 3000]]);
+
+    previewLive.calls.reset();
+    run(2500);
+    service.go();
+    expect(project.previewHolding).toBe(false);
+    expect(project.previewHolds).toEqual([{ positionMillis: 3000, heldMillis: 2500 }]);
+    expect(previewLive.calls.allArgs()).toEqual([['Song One', 3000]]);
+
+    service.rewind();
+    expect(project.previewHolds).toEqual([]);
+  });
+
+  it('never opens a project holding, or with the holds of another one', () => {
+    const project = projectService.project;
+    service.play();
+    run(3040);
+
+    const opened = new Project(JSON.parse(JSON.stringify(project)));
+
+    expect(opened.previewHolding).toBe(false);
+    expect(opened.previewHolds).toEqual([]);
+  });
+});
+
+// The markers of a composition: labels and hold points, put where the playback is and moved along the time
+describe('TimelineService editing the markers', () => {
+  let service: TimelineService;
+  let projectService: ProjectService;
+  let previewLive: jasmine.Spy;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+    projectService = TestBed.inject(ProjectService);
+    previewLive = spyOn(TestBed.inject(LivePreviewService), 'previewLive');
+
+    projectService.project = new Project({
+      scenes: [{ uuid: 'scene', name: 'Scene' }],
+      compositions: [
+        {
+          uuid: 'composition',
+          name: 'Song One',
+          syncType: 'none',
+          gridType: 'musical',
+          beatsPerMinute: 120,
+          gridResolution: 1,
+          gridOffsetMillis: 0,
+          snapToGrid: true,
+          scenePlaybackRegions: [{ sceneUuid: 'scene', startMillis: 0, endMillis: 10000 }],
+        },
+      ],
+    });
+
+    service.selectCompositionIndex(0);
+  });
+
+  afterEach(() => {
+    service.destroyWaveSurfer();
+  });
+
+  const markers = () => service.selectedComposition.markers;
+
+  it('puts a label or a hold point where the playback is, on the grid, numbered on and selected', () => {
+    service.seekToMillis(4200);
+    previewLive.calls.reset();
+
+    const label = service.addMarker('label', 'Label');
+    const hold = service.addMarker('hold', 'Hold');
+    service.seekToMillis(6000);
+    const secondHold = service.addMarker('hold', 'Hold');
+
+    expect(markers().map((marker) => [marker.name, marker.type, marker.positionMillis])).toEqual([
+      ['Label 1', 'label', 4000],
+      ['Hold 1', 'hold', 4000],
+      ['Hold 2', 'hold', 6000],
+    ]);
+    expect(label.uuid).toBeTruthy();
+    expect(hold.uuid).not.toBe(label.uuid);
+    expect(service.selectedMarker).toBe(secondHold);
+    expect(previewLive).toHaveBeenCalled();
+  });
+
+  it('selects the marker of the kind which is there already, instead of putting another one there', () => {
+    const first = service.addMarker('hold', 'Hold');
+    service.selectMarker(undefined);
+
+    expect(service.addMarker('hold', 'Hold')).toBe(first);
+    expect(markers().length).toBe(1);
+    expect(service.selectedMarker).toBe(first);
+  });
+
+  it('selects either a marker or a clip', () => {
+    const marker = service.addMarker('label', 'Label');
+    const region = service.selectedComposition.scenePlaybackRegions[0];
+
+    service.selectRegion(region);
+    expect(service.selectedMarker).toBeUndefined();
+
+    service.selectMarker(marker);
+    expect(service.selectedMarker).toBe(marker);
+    expect(service.selectedPlaybackRegion).toBeUndefined();
+  });
+
+  it('keeps a marker selected through an undo, which puts back another object of it', () => {
+    const marker = service.addMarker('label', 'Label');
+
+    service.selectedComposition.markers = [new CompositionMarker(JSON.parse(JSON.stringify(marker)))];
+
+    expect(service.selectedMarker).toBe(service.selectedComposition.markers[0]);
+  });
+
+  it('moves a marker onto the grid, not before the start', () => {
+    const marker = service.addMarker('label', 'Label');
+
+    service.moveMarker(marker, 7340);
+    expect(marker.positionMillis).toBe(7500);
+
+    service.moveMarker(marker, -800);
+    expect(marker.positionMillis).toBe(0);
+  });
+
+  it('removes a marker, and forgets it was selected', () => {
+    const marker = service.addMarker('hold', 'Hold');
+    previewLive.calls.reset();
+
+    service.removeMarker(marker);
+
+    expect(markers()).toEqual([]);
+    expect(service.selectedMarker).toBeUndefined();
+    expect(service.selectedMarkerUuid).toBeUndefined();
+    expect(previewLive).toHaveBeenCalled();
+  });
+
+  it('forgets the selected marker with another composition', () => {
+    service.addMarker('hold', 'Hold');
+
+    service.selectCompositionIndex(0);
+
+    expect(service.selectedMarkerUuid).toBeUndefined();
+  });
 });
 
 // Tracks and clips: the scenes are put on the tracks of the composition.
@@ -927,5 +1680,103 @@ describe('TimelineService with the compositions of Rocket Show', () => {
     expect(first.cancelled).toBe(true);
     second.flush({ name: 'Song', durationMillis: 1000, actionTriggerList: [] });
     expect(service.externalComposition.durationMillis).toBe(1000);
+  });
+});
+
+// The tempo playing: the one of the composition selected, else the one of the project
+describe('TimelineService keeping the tempo', () => {
+  let service: TimelineService;
+  let projectService: ProjectService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot(), ToastrModule.forRoot()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    service = TestBed.inject(TimelineService);
+    projectService = TestBed.inject(ProjectService);
+    projectService.project = new Project({
+      compositions: [
+        { uuid: 'one', name: 'One', beatsPerMinute: 120 },
+        { uuid: 'two', name: 'Two', beatsPerMinute: 120 },
+      ],
+    });
+    service.selectedComposition = projectService.project.compositions[0];
+  });
+
+  it('is the one of the composition selected, else the one of the project', () => {
+    projectService.project.beatsPerMinute = 90;
+    projectService.project.compositions[0].beatsPerMinute = 128;
+
+    expect(service.beatsPerMinute).toBe(128);
+
+    service.selectedComposition = undefined;
+    expect(service.beatsPerMinute).toBe(90);
+
+    // a composition saved without a tempo plays at 120, like the engine plays it
+    service.selectedComposition = new Composition({ name: 'Old' });
+    expect(service.beatsPerMinute).toBe(120);
+    service.selectedComposition = new Composition({ name: 'Old', beatsPerMinute: '' });
+    expect(service.beatsPerMinute).toBe(120);
+  });
+
+  it('is set on the composition selected, which moves its grid along', () => {
+    const changes = jasmine.createSpy('changes');
+    service.detectChanges.subscribe(changes);
+
+    expect(service.setBeatsPerMinute(140)).toBe(true);
+
+    expect(projectService.project.compositions[0].beatsPerMinute).toBe(140);
+    expect(projectService.project.beatsPerMinute).toBe(120);
+    expect(changes).toHaveBeenCalled();
+  });
+
+  it('is set on the project without a composition, and on the compositions which follow it', () => {
+    service.selectedComposition = undefined;
+    projectService.project.compositions[1].ownTempo = false;
+
+    expect(service.setBeatsPerMinute(87.456)).toBe(true);
+
+    expect(projectService.project.beatsPerMinute).toBe(87.46);
+    expect(projectService.project.compositions.map((composition) => composition.beatsPerMinute)).toEqual([120, 87.46]);
+  });
+
+  it('is the one of the project for a composition without a tempo of its own, which sets it there', () => {
+    const changes = jasmine.createSpy('changes');
+    service.detectChanges.subscribe(changes);
+    const [own, follows] = projectService.project.compositions;
+    follows.ownTempo = false;
+    projectService.project.beatsPerMinute = 90;
+    service.selectedComposition = follows;
+
+    expect(service.beatsPerMinute).toBe(90);
+
+    expect(service.setBeatsPerMinute(100)).toBe(true);
+
+    expect(projectService.project.beatsPerMinute).toBe(100);
+    expect(follows.beatsPerMinute).toBe(100);
+    expect(own.beatsPerMinute).toBe(120);
+    // the bars of its musical grid move with it
+    expect(changes).toHaveBeenCalled();
+  });
+
+  it('follows the project with no project', () => {
+    projectService.project = undefined;
+
+    expect(() => service.followProjectTempo()).not.toThrow();
+  });
+
+  it('leaves out a tempo which is none, or outside of what can be set', () => {
+    service.selectedComposition = undefined;
+    projectService.project.beatsPerMinute = 100;
+
+    for (const wrong of [NaN, 0, -1, 19, 401, Infinity, undefined, '120' as any]) {
+      expect(service.setBeatsPerMinute(wrong)).toBe(false);
+    }
+
+    expect(projectService.project.beatsPerMinute).toBe(100);
+    expect(service.setBeatsPerMinute(20)).toBe(true);
+    expect(service.setBeatsPerMinute(400)).toBe(true);
   });
 });

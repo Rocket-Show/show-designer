@@ -10,18 +10,12 @@ import { TimelineService } from '../../services/timeline.service';
 })
 export class TimelineGridComponent implements OnInit {
   public gridType: string;
-  public beatsPerMinute: number;
-  public timeSignatureUpper: number;
-  public timeSignatureLower: number;
   public snapToGrid: boolean;
   public gridOffsetMillis: number;
   public gridResolution: number;
 
   constructor(public bsModalRef: BsModalRef, public timelineService: TimelineService) {
     this.gridType = timelineService.selectedComposition.gridType;
-    this.beatsPerMinute = timelineService.selectedComposition.beatsPerMinute;
-    this.timeSignatureUpper = timelineService.selectedComposition.timeSignatureUpper;
-    this.timeSignatureLower = timelineService.selectedComposition.timeSignatureLower;
     this.snapToGrid = timelineService.selectedComposition.snapToGrid;
     this.gridOffsetMillis = timelineService.selectedComposition.gridOffsetMillis;
     this.gridResolution = timelineService.selectedComposition.gridResolution;
@@ -40,9 +34,6 @@ export class TimelineGridComponent implements OnInit {
     const composition = this.timelineService.selectedComposition;
 
     composition.gridType = this.gridType;
-    composition.beatsPerMinute = TimelineGridComponent.toNumber(this.beatsPerMinute, composition.beatsPerMinute);
-    composition.timeSignatureUpper = TimelineGridComponent.toNumber(this.timeSignatureUpper, composition.timeSignatureUpper);
-    composition.timeSignatureLower = TimelineGridComponent.toNumber(this.timeSignatureLower, composition.timeSignatureLower);
     composition.snapToGrid = this.snapToGrid;
     composition.gridOffsetMillis = TimelineGridComponent.toNumber(this.gridOffsetMillis, composition.gridOffsetMillis);
     composition.gridResolution = TimelineGridComponent.toNumber(this.gridResolution, composition.gridResolution);

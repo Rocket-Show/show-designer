@@ -15,6 +15,8 @@ interface Options {
   signedIn: boolean;
   // the user has turned off the 3D preview, which is the most work for the browser
   previewHidden: boolean;
+  // the user has seen the tip about the AI looks, which shows once the project has fixtures
+  aiTipSeen: boolean;
 }
 
 // Each test gets a fresh browser context (an empty local storage, as for a new visitor) and a fake API of its own,
@@ -23,9 +25,14 @@ export const test = base.extend<Options & { api: FakeApi; designer: Designer }>(
   introSeen: [true, { option: true }],
   signedIn: [false, { option: true }],
   previewHidden: [false, { option: true }],
+  aiTipSeen: [true, { option: true }],
 
-  storageState: async ({ introSeen, signedIn, previewHidden, baseURL }, use) => {
+  storageState: async ({ introSeen, signedIn, previewHidden, aiTipSeen, baseURL }, use) => {
     const localStorage: { name: string; value: string }[] = [];
+
+    if (aiTipSeen) {
+      localStorage.push({ name: 'aiTipSeen', value: 'true' });
+    }
 
     if (previewHidden) {
       localStorage.push({ name: 'previewHidden', value: 'true' });
@@ -264,6 +271,15 @@ export class Designer {
   // how much of the 3D preview is lit in a color (red, green or blue): the share of its pixels where that color is
   // bright and much stronger than the others (more than an orange)
   async previewLitIn(color: 'red' | 'green' | 'blue'): Promise<number> {
+    return (await this.previewColor(color)).lit;
+  }
+
+  // how bright the 3D preview is in a color on average (0 to 255)
+  async previewBrightness(color: 'red' | 'green' | 'blue'): Promise<number> {
+    return (await this.previewColor(color)).average;
+  }
+
+  private async previewColor(color: 'red' | 'green' | 'blue'): Promise<{ lit: number; average: number }> {
     const screenshot = await this.preview.screenshot();
     const channel = ['red', 'green', 'blue'].indexOf(color);
 
@@ -281,15 +297,17 @@ export class Designer {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
 
         let lit = 0;
+        let sum = 0;
         for (let i = 0; i < pixels.length; i += 4) {
           const value = pixels[i + channel];
+          sum += value;
           const others = [0, 1, 2].filter((other) => other !== channel).map((other) => pixels[i + other]);
           if (value > 100 && others.every((other) => value > 3 * other)) {
             lit++;
           }
         }
 
-        return lit / (pixels.length / 4);
+        return { lit: lit / (pixels.length / 4), average: sum / (pixels.length / 4) };
       },
       { png: screenshot.toString('base64'), channel }
     );

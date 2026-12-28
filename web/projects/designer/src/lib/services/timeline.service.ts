@@ -4,8 +4,11 @@ import { Observable, Subject, Subscription, timer } from 'rxjs';
 import { map } from 'rxjs/operators';
 import WaveSurfer from 'wavesurfer.js';
 import { guess } from 'web-audio-beat-detector';
-import { Composition } from '../models/composition';
-import { ExternalComposition } from '../models/external-composition';
+import { Composition, hasOwnTempo } from '../models/composition';
+import { Project } from '../models/project';
+import { CompositionHold } from '../models/composition-hold';
+import { CompositionMarker } from '../models/composition-marker';
+import { ExternalAudioFile, ExternalComposition } from '../models/external-composition';
 import { getPresetTimes, PresetRegionScene } from '../models/preset-region-scene';
 import { Scene } from '../models/scene';
 import { ScenePlaybackRegion } from '../models/scene-playback-region';
@@ -13,6 +16,8 @@ import { getClipsEndMillis } from '../models/timeline-length';
 import { assignTracks, createTrack, getFreeGap, getPreviewTracks, getTrackRegions } from '../models/timeline-track';
 import { Track } from '../models/track';
 import { computePeaks } from '../models/waveform-peaks';
+import { AudioFrames } from '../models/pixel-audio';
+import { analyzeAudio, mixAudio } from '../models/pixel-audio-analysis';
 import { ConfigService } from './config.service';
 import { PresetService } from './preset.service';
 import { ProjectService } from './project.service';
@@ -20,6 +25,50 @@ import { SceneService } from './scene.service';
 import { TimelineStateService } from './timeline-state.service';
 import { LivePreviewService } from './live-preview.service';
 import { UuidService } from './uuid.service';
+
+// an audio bus of Rocket Show, which a pixel effect can follow
+export interface AudioBus {
+  uuid: string;
+  name: string;
+}
+
+// the files of the buses are mixed at this rate to be analyzed
+const BUS_ANALYSIS_SAMPLE_RATE = 48000;
+
+// What the designer knows when the audio file of a composition could not be loaded, as it reports it to the API: the
+// stage which failed (download, decode or ready), what the server answered, how much arrived and how it starts (an
+// audio file starts with "ID3", "RIFF", "OggS" or the like, a page of a virus scanner with "<"), the rate the browser
+// decodes at (the one of the sound output) and the error of the browser.
+export interface AudioFileProblem {
+  problem: 'audio-file';
+  stage: 'download' | 'decode' | 'ready';
+  file: string;
+  status?: number;
+  contentType?: string;
+  contentLength?: string;
+  receivedBytes?: number;
+  start?: string;
+  sampleRate?: number;
+  error?: string;
+}
+
+// the first bytes of the data, as text (other bytes as dots)
+export function startOfData(data: ArrayBuffer, length = 16): string {
+  return Array.from(new Uint8Array(data, 0, Math.min(length, data.byteLength)))
+    .map((byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : '.'))
+    .join('');
+}
+
+// what the browser said about an error, with its name where it tells more than the message (like "EncodingError")
+export function describeError(error: any): string {
+  if (!error) {
+    return '';
+  }
+  if (error instanceof Error || error instanceof DOMException) {
+    return error.name && error.name !== 'Error' && error.name !== 'TypeError' ? error.name + ': ' + error.message : error.message;
+  }
+  return String(error);
+}
 
 @Injectable({
   providedIn: 'root',
@@ -30,6 +79,14 @@ export class TimelineService {
 
   // the shortest clip, so that a click on a track does not leave an invisible one behind
   static readonly minRegionMillis = 100;
+
+  // a hold point this close past where the playback starts or goes on from is not held at: it is the one just held at,
+  // or the playback has been started on it (a song moved onto it may stand a fraction of a millisecond in front of it)
+  static readonly holdToleranceMillis = 1;
+
+  // the tempi which can be set, in beats per minute (see setBeatsPerMinute)
+  static readonly minBeatsPerMinute = 20;
+  static readonly maxBeatsPerMinute = 400;
 
   // WaveSurfer loads, decodes and plays the audio file. The timeline draws the waveform,
   // the tracks and the clips on them itself.
@@ -42,6 +99,19 @@ export class TimelineService {
 
   // the loudness of the audio file over time, see computePeaks
   public peaks: Float32Array = new Float32Array(0);
+
+  // the analysis of the audio of the composition the pixel effects follow, worked out the first time one asks for it
+  private analyzedAudioFrames: AudioFrames;
+  private analyzingAudio = false;
+
+  // the audio buses of Rocket Show, which the pixel effects can follow (see audioBuses)
+  private loadedAudioBuses: AudioBus[];
+  private loadingAudioBuses = false;
+
+  // the analyses of the files of the composition of Rocket Show playing on some of its buses, by the buses, worked out
+  // the first time an effect following them asks for them (see audioFramesFor)
+  private busAudioFrames = new Map<string, AudioFrames>();
+  private analyzingBuses = new Set<string>();
 
   // 0 = the whole song fits the width, otherwise pixels per second
   public zoom = 0;
@@ -63,6 +133,22 @@ export class TimelineService {
   // the position of the playback moved (outside of the Angular zone while playing)
   public positionChanged: Subject<number> = new Subject();
 
+  // the hold points the timeline played through since it was started, the one it holds at last with the time held so
+  // far: the effects and the steps of the clips spanning them keep running (see getHeldMillis)
+  public holds: CompositionHold[] = [];
+
+  // the hold point the playback stands at, waiting for GO, the hold it adds to the holds and when it got there (all
+  // undefined unless it holds)
+  private holdMarker: CompositionMarker;
+  private currentHold: CompositionHold;
+  private holdStartedAt: number;
+
+  // how far the playback has come since it has been started or moved: the hold points up to here are passed
+  private passedMillis = 0;
+
+  // the marker selected on the timeline, by its uuid: it stays selected through an undo
+  public selectedMarkerUuid: string;
+
   // can we add new compositions based on an external pool and
   // should new compositions not available in this pool be added there?
   public externalCompositionsAvailable = false;
@@ -77,6 +163,11 @@ export class TimelineService {
   // could the audio file of the selected composition not be read? (it is missing, the
   // server did not hand it out or the browser cannot play it)
   public audioFileError = false;
+  // what the browser said when it could not load the audio file (like "Failed to fetch" when it could not download it, or
+  // "Error decoding audiobuffer" when it could not read it): shown with the error, so that a user can tell support
+  public audioFileErrorDetail = '';
+  // the download of the audio file of the selected composition, stopped when another one is selected
+  private audioFileLoading: AbortController;
 
   constructor(
     private sceneService: SceneService,
@@ -112,6 +203,59 @@ export class TimelineService {
 
   get selectedComposition(): Composition {
     return this.timelineStateService.selectedComposition;
+  }
+
+  // The tempo playing, in beats per minute: the one of the composition selected, if it has one of its own, else the one
+  // of the project (see Project.beatsPerMinute). The effects and the steps set in beats follow it.
+  get beatsPerMinute(): number {
+    const composition = this.selectedComposition;
+
+    if (hasOwnTempo(composition) && composition.beatsPerMinute > 0) {
+      return composition.beatsPerMinute;
+    }
+
+    const project = this.projectService.project;
+
+    return project && project.beatsPerMinute > 0 ? project.beatsPerMinute : Project.defaultBeatsPerMinute;
+  }
+
+  // Set the tempo: of the composition selected, if it has one of its own, else of the project, and of the compositions
+  // which follow it. One outside the range taken is left out (false).
+  setBeatsPerMinute(value: number): boolean {
+    if (typeof value !== 'number' || !(value >= TimelineService.minBeatsPerMinute && value <= TimelineService.maxBeatsPerMinute)) {
+      return false;
+    }
+
+    const beatsPerMinute = Math.round(value * 100) / 100;
+    const composition = this.selectedComposition;
+
+    if (hasOwnTempo(composition)) {
+      composition.beatsPerMinute = beatsPerMinute;
+    } else if (this.projectService.project) {
+      this.projectService.project.beatsPerMinute = beatsPerMinute;
+      this.followProjectTempo();
+    } else {
+      return false;
+    }
+
+    if (composition) {
+      // the bars of a musical grid move with it
+      this.updateGrid();
+    }
+
+    return true;
+  }
+
+  // The compositions without a tempo of their own take the one of the project (the hosts and the lighting engine read
+  // the tempo of a composition only)
+  followProjectTempo() {
+    const project = this.projectService.project;
+
+    for (const composition of (project && project.compositions) || []) {
+      if (!hasOwnTempo(composition)) {
+        composition.beatsPerMinute = project.beatsPerMinute;
+      }
+    }
   }
 
   set selectedComposition(selectedComposition: Composition) {
@@ -236,11 +380,29 @@ export class TimelineService {
     // Avoid triggering change detection with each animation frame -> run outside zone
     this.ngZone.runOutsideAngular(() => {
       const timeUpdater = timer(0, 40);
-      this.timeUpdateSubscription = timeUpdater.subscribe(() => {
-        this.updateCurrentTime();
-        this.stopClockAtTheEnd();
-      });
+      this.timeUpdateSubscription = timeUpdater.subscribe(() => this.followPlayback());
     });
+  }
+
+  // Show where the playback is, and stop it at the next hold point it comes to (on the way to the end of the
+  // composition) or at the end. While it holds, only the time held there grows.
+  private followPlayback() {
+    if (this.holding) {
+      this.updateHeldMillis();
+      return;
+    }
+
+    const millis = this.getCurrentMillis();
+    const marker = this.getHoldMarkerReached(Math.min(millis, this.getEndMillis()));
+
+    if (marker) {
+      this.ngZone.run(() => this.startHold(marker));
+      return;
+    }
+
+    this.passedMillis = Math.max(this.passedMillis, millis);
+    this.updateCurrentTime();
+    this.stopClockAtTheEnd();
   }
 
   private stopTimeUpdater() {
@@ -278,25 +440,34 @@ export class TimelineService {
     this.updateCurrentTime();
   }
 
-  // jump to a point in time of the composition, e.g. when the ruler is clicked
+  // Jump to a point in time of the composition, e.g. when the ruler is clicked. The holds start over from there. While
+  // the playback holds at a hold point, it stops holding and stands where it has been moved to, until it is played.
   seekToMillis(millis: number) {
     if (!this.selectedComposition) {
       return;
     }
 
-    if (this.playsAudioFile()) {
-      if (!this.isWaveSurferReady() || !this.audioDurationMillis) {
-        return;
-      }
+    if (this.playsAudioFile() && (!this.isWaveSurferReady() || !this.audioDurationMillis)) {
+      return;
+    }
 
+    if (this.holding) {
+      this.pause();
+    }
+
+    this.clearHolds();
+
+    if (this.playsAudioFile()) {
       const progress = Math.min(1, Math.max(0, millis / this.audioDurationMillis));
 
       this.waveSurfer.seekTo(progress);
+      this.passedMillis = progress * this.audioDurationMillis + TimelineService.holdToleranceMillis;
       this.livePreviewService.previewLive(this.selectedComposition.name, Math.round(progress * this.audioDurationMillis));
       return;
     }
 
     this.clockMillis = Math.max(0, millis);
+    this.passedMillis = this.clockMillis + TimelineService.holdToleranceMillis;
 
     if (this.clockStartedAt !== undefined) {
       this.clockStartedAt = performance.now();
@@ -308,7 +479,15 @@ export class TimelineService {
 
   // ---- playing ----------------------------------------------------------------
 
+  // Play from where the playback stands. Played from the start (or from the end, which plays it from the start again),
+  // the holds start over; played on from where it has been paused, they stay. While it holds at a hold point, this is
+  // GO.
   play() {
+    if (this.holding) {
+      this.go();
+      return;
+    }
+
     if (!this.selectedComposition || (this.playsAudioFile() && !this.isWaveSurferReady())) {
       return;
     }
@@ -318,8 +497,19 @@ export class TimelineService {
       this.clockMillis = 0;
     }
 
+    const audioAtTheEnd = this.playsAudioFile() && this.getCurrentMillis() >= this.audioDurationMillis;
+    const startMillis = audioAtTheEnd ? 0 : this.getCurrentMillis();
+
+    if (startMillis <= 0) {
+      this.clearHolds();
+    }
+
+    // a hold point right where it starts is not held at
+    this.passedMillis = startMillis + TimelineService.holdToleranceMillis;
+
     this.playState = 'playing';
-    this.livePreviewService.previewLive(this.selectedComposition.name, Math.round(this.getCurrentMillis()));
+    this.previewHolds();
+    this.livePreviewService.previewLive(this.selectedComposition.name, Math.round(startMillis));
 
     if (this.playsAudioFile()) {
       this.waveSurfer.play();
@@ -330,7 +520,10 @@ export class TimelineService {
     this.startTimeUpdater();
   }
 
+  // pause where the playback is. Paused while it holds at a hold point, it stops holding there.
   pause() {
+    this.endHold();
+    this.previewHolds();
     this.playState = 'paused';
     this.livePreviewService.stopPreviewPlay();
 
@@ -339,15 +532,18 @@ export class TimelineService {
         this.waveSurfer.pause();
       }
 
+      this.stopTimeUpdater();
       return;
     }
 
     this.stopClock(this.getCurrentMillis());
   }
 
-  // stop and go back to the start
+  // stop and go back to the start, where the holds start over
   rewind() {
     this.pause();
+    this.clearHolds();
+    this.passedMillis = 0;
 
     if (this.playsAudioFile()) {
       if (this.isWaveSurferReady()) {
@@ -358,6 +554,121 @@ export class TimelineService {
     }
 
     this.stopClock(0);
+  }
+
+  // ---- holding at the hold points ---------------------------------------------
+
+  // The playback stands at a hold point of the composition, waiting for GO. The position stays where it is, the
+  // effects and the steps of the clips spanning it keep running (see holds).
+  get holding(): boolean {
+    return this.currentHold !== undefined;
+  }
+
+  // the hold point the playback stands at (undefined unless it holds)
+  get heldMarker(): CompositionMarker {
+    return this.holdMarker;
+  }
+
+  // The time held at the hold point the playback stands at grows with the clock. The preview asks for it in each frame
+  // it draws, so that the effects run on smoothly; the playback itself only follows it every few frames.
+  updateHeldMillis() {
+    if (this.holding) {
+      this.currentHold.heldMillis = Math.max(0, performance.now() - this.holdStartedAt);
+    }
+  }
+
+  // the first hold point the playback has come to on its way from where it had passed to the passed point in time
+  private getHoldMarkerReached(millis: number): CompositionMarker {
+    let reached: CompositionMarker;
+
+    for (const marker of this.selectedComposition ? this.selectedComposition.markers : []) {
+      if (
+        marker.type === 'hold' &&
+        marker.positionMillis > this.passedMillis &&
+        marker.positionMillis <= millis &&
+        (!reached || marker.positionMillis < reached.positionMillis)
+      ) {
+        reached = marker;
+      }
+    }
+
+    return reached;
+  }
+
+  // Stop at a hold point: the song pauses (or the clock stands still) right on it, until GO. The time held there is
+  // added to the holds, so that the clips spanning it play on.
+  private startHold(marker: CompositionMarker) {
+    const positionMillis = marker.positionMillis;
+
+    this.holdMarker = marker;
+    this.currentHold = { positionMillis, heldMillis: 0 };
+    this.holdStartedAt = performance.now();
+    this.holds.push(this.currentHold);
+    this.passedMillis = positionMillis;
+
+    if (this.playsAudioFile()) {
+      this.waveSurfer.pause();
+      this.waveSurfer.seekTo(Math.min(1, positionMillis / this.audioDurationMillis));
+    } else {
+      this.clockMillis = positionMillis;
+      this.clockStartedAt = undefined;
+    }
+
+    this.updateCurrentTime();
+    this.previewHolds();
+    this.livePreviewService.previewLive(this.selectedComposition.name, Math.round(positionMillis));
+    this.detectChanges.next();
+  }
+
+  // GO: the playback goes on from the hold point it stands at. The time held there stays as long as it has been.
+  go() {
+    if (!this.holding) {
+      return;
+    }
+
+    const positionMillis = this.currentHold.positionMillis;
+    this.endHold();
+    this.passedMillis = positionMillis + TimelineService.holdToleranceMillis;
+
+    if (this.playsAudioFile()) {
+      this.waveSurfer.play();
+    } else {
+      this.clockMillis = positionMillis;
+      this.clockStartedAt = performance.now();
+    }
+
+    this.previewHolds();
+    this.livePreviewService.previewLive(this.selectedComposition.name, Math.round(positionMillis));
+    this.detectChanges.next();
+  }
+
+  // stop holding at the hold point, with the time held there as it is now
+  private endHold() {
+    if (!this.holding) {
+      return;
+    }
+
+    this.updateHeldMillis();
+    this.holdMarker = undefined;
+    this.currentHold = undefined;
+    this.holdStartedAt = undefined;
+  }
+
+  // the playback starts over from the start or has been moved: no hold point has been held at on the way there
+  private clearHolds() {
+    this.endHold();
+    this.holds = [];
+    this.previewHolds();
+  }
+
+  // the live preview holds where the playback holds, see Project.previewHolds
+  private previewHolds() {
+    const project = this.projectService.project;
+
+    if (project) {
+      project.previewHolds = this.holds;
+      project.previewHolding = this.holding;
+    }
   }
 
   applyZoom(zoom: any) {
@@ -523,6 +834,7 @@ export class TimelineService {
 
     this.selectedPlaybackRegion = region;
     this.selectedTrackUuid = region.trackUuid;
+    this.selectedMarkerUuid = undefined;
     this.detectChanges.next();
   }
 
@@ -601,6 +913,93 @@ export class TimelineService {
     this.regionChanged();
   }
 
+  // ---- markers ----------------------------------------------------------------
+
+  // the marker selected on the timeline (undefined if none is, or it is not in the composition anymore)
+  get selectedMarker(): CompositionMarker {
+    const composition = this.selectedComposition;
+
+    return composition && this.selectedMarkerUuid
+      ? composition.markers.find((marker) => marker.uuid === this.selectedMarkerUuid)
+      : undefined;
+  }
+
+  // select a marker (none, if none is passed) instead of a clip
+  selectMarker(marker: CompositionMarker) {
+    this.selectedMarkerUuid = marker ? marker.uuid : undefined;
+
+    if (marker) {
+      this.selectedPlaybackRegion = undefined;
+    }
+
+    this.detectChanges.next();
+  }
+
+  // Put a label or a hold point at the position of the playback (on the grid, if the clips snap to it), named after
+  // its kind and numbered on from the ones there are. A marker of the kind which is there already is selected instead.
+  addMarker(type: 'label' | 'hold', baseName: string): CompositionMarker {
+    const composition = this.selectedComposition;
+
+    if (!composition) {
+      return undefined;
+    }
+
+    const positionMillis = Math.max(0, this.snapMillis(this.getCurrentMillis()));
+    let marker = composition.markers.find((candidate) => candidate.type === type && candidate.positionMillis === positionMillis);
+
+    if (!marker) {
+      marker = new CompositionMarker();
+      marker.uuid = this.uuidService.getUuid();
+      marker.name = this.getNewMarkerName(composition, baseName);
+      marker.positionMillis = positionMillis;
+      marker.type = type;
+      composition.markers.push(marker);
+      this.livePreviewService.previewLive();
+    }
+
+    this.selectMarker(marker);
+
+    return marker;
+  }
+
+  private getNewMarkerName(composition: Composition, baseName: string): string {
+    let number = 1;
+
+    while (composition.markers.some((marker) => marker.name === baseName + ' ' + number)) {
+      number++;
+    }
+
+    return baseName + ' ' + number;
+  }
+
+  // move a marker to a point in time (on the grid, if the clips snap to it), not before the start, while it is dragged
+  moveMarker(marker: CompositionMarker, millis: number) {
+    marker.positionMillis = Math.max(0, this.snapMillis(millis));
+  }
+
+  // a marker has been moved, renamed or turned into the other kind
+  markerChanged() {
+    this.detectChanges.next();
+    this.livePreviewService.previewLive();
+  }
+
+  removeMarker(marker: CompositionMarker) {
+    const composition = this.selectedComposition;
+    const index = composition ? composition.markers.indexOf(marker) : -1;
+
+    if (index < 0) {
+      return;
+    }
+
+    composition.markers.splice(index, 1);
+
+    if (this.selectedMarkerUuid === marker.uuid) {
+      this.selectedMarkerUuid = undefined;
+    }
+
+    this.markerChanged();
+  }
+
   // ---- playback -------------------------------------------------------------
 
   getPresetsInTime(timeMillis: number): PresetRegionScene[] {
@@ -665,6 +1064,7 @@ export class TimelineService {
     console.error('Could not load the audio file of the composition', error);
 
     this.audioFileError = true;
+    this.audioFileErrorDetail = describeError(error);
     this.loadingAudioFile = false;
     this.detectChanges.next();
   }
@@ -677,17 +1077,138 @@ export class TimelineService {
     }
 
     this.stopTimeUpdater();
+    this.clearHolds();
+    this.passedMillis = 0;
     this.clockMillis = 0;
     this.clockStartedAt = undefined;
     this.audioDurationMillis = 0;
     this.peaks = new Float32Array(0);
+    this.analyzedAudioFrames = undefined;
+    this.analyzingAudio = false;
     this.loadingAudioFile = false;
     this.audioFileError = false;
+    this.audioFileErrorDetail = '';
+
+    if (this.audioFileLoading) {
+      this.audioFileLoading.abort();
+      this.audioFileLoading = undefined;
+    }
 
     if (this.waveSurfer) {
       this.waveSurfer.destroy();
       this.waveSurfer = undefined;
     }
+  }
+
+  // The frames of the analysis of the audio of the composition (see PixelAudio), none until it has been analyzed: the
+  // first time a pixel effect asks for them, in the background.
+  get audioFrames(): AudioFrames {
+    const buffer = this.waveSurfer?.backend?.buffer;
+
+    if (!this.analyzedAudioFrames && !this.analyzingAudio && buffer) {
+      this.analyzingAudio = true;
+      const waveSurfer = this.waveSurfer;
+
+      analyzeAudio(buffer)
+        .then((frames) => {
+          // unless another composition has been opened meanwhile
+          if (this.waveSurfer === waveSurfer) {
+            this.analyzedAudioFrames = (index: number) => frames[index];
+          }
+        })
+        .catch((error) => console.error('Could not analyze the audio of the composition', error));
+    }
+
+    return this.analyzedAudioFrames;
+  }
+
+  // The audio buses of Rocket Show, the first time they are asked for, if the designer runs in it (none otherwise, or
+  // until they are there)
+  get audioBuses(): AudioBus[] {
+    if (!this.loadedAudioBuses && !this.loadingAudioBuses && this.externalCompositionsAvailable) {
+      this.loadingAudioBuses = true;
+
+      this.http.get('audio-buses').subscribe({
+        next: (response: any) => {
+          this.loadedAudioBuses = (Array.isArray(response) ? response : []).map((bus: any) => ({ uuid: bus.uuid, name: bus.name || '' }));
+          this.detectChanges.next();
+        },
+        error: (error) => {
+          console.error('Could not load the audio buses from Rocket Show', error);
+          this.loadedAudioBuses = [];
+        },
+      });
+    }
+
+    return this.loadedAudioBuses || [];
+  }
+
+  // does the preview follow the buses an effect picked? It does where it knows the files of the composition of Rocket
+  // Show which play on them.
+  previewsAudioBuses(): boolean {
+    return !!this.externalComposition && this.externalComposition.audioFiles.length > 0;
+  }
+
+  // The frames of the audio a pixel effect follows (see PixelAudio): of the passed buses, mixed from the files of the
+  // composition of Rocket Show which play on them, the first time they are asked for, in the background. All buses,
+  // or buses the preview can't tell the files of, follow the audio file of the composition (see audioFrames).
+  audioFramesFor(buses: string[]): AudioFrames {
+    if (!buses || buses.length === 0 || !this.previewsAudioBuses()) {
+      return this.audioFrames;
+    }
+
+    const key = buses.slice().sort().join(',');
+    const known = this.busAudioFrames.get(key);
+
+    if (!known && !this.analyzingBuses.has(key)) {
+      const composition = this.externalComposition;
+      const files = composition.audioFiles.filter((file) => buses.includes(file.busUuid));
+
+      this.analyzingBuses.add(key);
+      this.analyzeAudioFiles(files)
+        .then((frames) => {
+          // unless the composition changed meanwhile
+          if (this.externalComposition === composition) {
+            this.busAudioFrames.set(key, frames);
+          }
+        })
+        .catch((error) => console.error('Could not analyze the audio of the buses', error));
+    }
+
+    return known;
+  }
+
+  // the files mixed as they play together, analyzed (silence without any)
+  private async analyzeAudioFiles(files: ExternalAudioFile[]): Promise<AudioFrames> {
+    if (files.length === 0) {
+      return () => undefined;
+    }
+
+    const parts = await Promise.all(
+      files.map(async (file) => {
+        const data = await this.http
+          .get('file/get?name=' + encodeURIComponent(file.name) + '&type=AUDIO', { responseType: 'arraybuffer' })
+          .toPromise();
+        const decoded = await new OfflineAudioContext(1, 1, BUS_ANALYSIS_SAMPLE_RATE).decodeAudioData(data);
+        const channels: Float32Array[] = [];
+
+        for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+          channels.push(decoded.getChannelData(channel));
+        }
+
+        return { channels, offset: Math.round((file.offsetMillis * BUS_ANALYSIS_SAMPLE_RATE) / 1000), volume: file.volume };
+      })
+    );
+
+    const samples = mixAudio(parts);
+    const frames = await analyzeAudio({
+      sampleRate: BUS_ANALYSIS_SAMPLE_RATE,
+      numberOfChannels: 1,
+      length: samples.length,
+      getChannelData: () => samples,
+    });
+
+    return (index: number) => frames[index];
   }
 
   createWaveSurfer() {
@@ -701,15 +1222,14 @@ export class TimelineService {
 
     setTimeout(() => {
       // the container is hidden: only the audio is used, the timeline draws the waveform
+      // the file is loaded by loadAudioFile, not by WaveSurfer
       this.waveSurfer = WaveSurfer.create({
         container: '#waveform',
         height: 1,
         interact: false,
         cursorWidth: 0,
-        xhr: {
-          credentials: 'include',
-        },
       });
+      const waveSurfer = this.waveSurfer;
 
       let audioFileName: string;
 
@@ -717,21 +1237,26 @@ export class TimelineService {
         // the file name is also used for the real file name
         audioFileName = 'file/get?name=' + encodeURIComponent(this.selectedComposition.audioFileName) + '&type=AUDIO';
       } else {
-        // the composition uuid and extension is used as the file name
+        // the composition uuid and extension is used as the file name, the extension in lower case like the server
+        // stores it (Song.MP3, as files are often named on Windows, is stored as <uuid>.mp3)
         audioFileName =
           'composition-files/?file=' +
           this.selectedComposition.uuid +
           '.' +
-          this.selectedComposition.audioFileName.substr(this.selectedComposition.audioFileName.lastIndexOf('.') + 1);
+          this.selectedComposition.audioFileName.substr(this.selectedComposition.audioFileName.lastIndexOf('.') + 1).toLowerCase();
       }
-
-      this.waveSurfer.load(this.configService.restUrl + audioFileName);
 
       this.waveSurfer.on('ready', () => {
         setTimeout(() => {
+          // the file was let go of meanwhile (another composition, or the designer closed): nothing left to read
+          if (this.waveSurfer !== waveSurfer) {
+            return;
+          }
+
           // try guessing the bpm and offset from the file, if necessary
-          if (this.selectedComposition.tempoGuessed) {
-            // we already guessed the BPM of this file --> don't do it again
+          if (this.selectedComposition.tempoGuessed || !hasOwnTempo(this.selectedComposition)) {
+            // we already guessed the BPM of this file, or the composition plays at the tempo of the project --> don't
+            // guess
             this.loadingAudioFile = false;
           } else {
             // we have not yet guessed the BPM --> do it now
@@ -774,8 +1299,12 @@ export class TimelineService {
         this.startTimeUpdater();
       });
 
+      // the song pauses at a hold point as well, where the time held keeps growing
       this.waveSurfer.on('pause', () => {
-        this.stopTimeUpdater();
+        if (!this.holding) {
+          this.stopTimeUpdater();
+        }
+
         this.updateCurrentTime();
       });
 
@@ -788,7 +1317,67 @@ export class TimelineService {
           this.updateCurrentTime();
         });
       });
+
+      // a problem with a file of the online designer's API is reported to it (a Rocket Show device has no such report)
+      this.loadAudioFile(waveSurfer, this.configService.restUrl + audioFileName, !this.configService.enableMediaLibrary);
     }, 0);
+  }
+
+  // Downloads and decodes the audio file of the composition for WaveSurfer, as WaveSurfer would do it itself, but
+  // keeping what went wrong. WaveSurfer only says "Error decoding audiobuffer" when the browser can't decode a file,
+  // without the reason of the browser, and without what arrived: something on the way, like a virus scanner, may have
+  // handed over a page of its own instead of the file. When reportProblem is set, the API is told what went wrong,
+  // for support to see it in the API's log, as most users never write.
+  private async loadAudioFile(waveSurfer: WaveSurfer, url: string, reportProblem: boolean) {
+    const loading = new AbortController();
+    this.audioFileLoading = loading;
+
+    const problem: AudioFileProblem = {
+      problem: 'audio-file',
+      stage: 'download',
+      file: url.substring(url.lastIndexOf('=') + 1),
+    };
+
+    try {
+      const response = await fetch(url, { credentials: 'include', signal: loading.signal });
+      problem.status = response.status;
+      problem.contentType = response.headers.get('Content-Type');
+      problem.contentLength = response.headers.get('Content-Length');
+      if (!response.ok) {
+        throw new Error('HTTP error status: ' + response.status);
+      }
+
+      const data: ArrayBuffer = await response.arrayBuffer();
+      problem.receivedBytes = data.byteLength;
+      problem.start = startOfData(data);
+
+      problem.stage = 'decode';
+      problem.sampleRate = waveSurfer.backend?.ac?.sampleRate;
+      const buffer = await new Promise<AudioBuffer>((resolve, reject) =>
+        waveSurfer.backend.decodeArrayBuffer(data, resolve, (error: any) => reject(error || new Error('Error decoding audiobuffer')))
+      );
+
+      // unless another composition has been opened meanwhile
+      if (this.waveSurfer !== waveSurfer) {
+        return;
+      }
+
+      problem.stage = 'ready';
+      waveSurfer.loadDecodedBuffer(buffer);
+    } catch (error) {
+      if (loading.signal.aborted || this.waveSurfer !== waveSurfer) {
+        return;
+      }
+
+      this.audioFileLoadFailed(error);
+
+      if (reportProblem) {
+        problem.error = describeError(error);
+        this.http.post('client-problem', problem).subscribe({
+          error: (reportError) => console.error('Could not report the problem with the audio file', reportError),
+        });
+      }
+    }
   }
 
   getExternalCompositionNames(): Observable<string[]> {
@@ -816,6 +1405,8 @@ export class TimelineService {
     }
 
     this.externalComposition = undefined;
+    this.busAudioFrames.clear();
+    this.analyzingBuses.clear();
 
     const composition = this.selectedComposition;
 
@@ -839,6 +1430,7 @@ export class TimelineService {
     this.selectedCompositionIndex = index;
     this.projectService.project.selectedCompositionUuid = this.selectedComposition.uuid;
     this.selectedPlaybackRegion = undefined;
+    this.selectedMarkerUuid = undefined;
     this.ensureTracks(this.selectedComposition);
     this.loadExternalComposition();
     this.createWaveSurfer();

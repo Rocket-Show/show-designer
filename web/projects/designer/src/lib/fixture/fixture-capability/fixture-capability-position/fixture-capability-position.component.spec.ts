@@ -13,6 +13,7 @@ import { PresetStep } from '../../../models/preset-step';
 import { LivePreviewService } from '../../../services/live-preview.service';
 import { PresetService } from '../../../services/preset.service';
 import { FixtureCapabilityPositionComponent } from './fixture-capability-position.component';
+import { FixtureCapabilityFanComponent } from '../fixture-capability-fan/fixture-capability-fan.component';
 
 // A capability of the step being edited which plays the same on every model of fixture: a position between the ends
 // of what a fixture does (e.g. the zoom from narrow to wide), the prism in or out and an emitter (e.g. white). Switched
@@ -27,7 +28,7 @@ describe('FixtureCapabilityPositionComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      declarations: [FixtureCapabilityPositionComponent],
+      declarations: [FixtureCapabilityPositionComponent, FixtureCapabilityFanComponent],
       imports: [FormsModule, NgxBootstrapSliderModule, TranslateModule.forRoot(), ToastrModule.forRoot()],
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), provideNoopAnimations()],
     }).compileComponents();
@@ -102,10 +103,19 @@ describe('FixtureCapabilityPositionComponent', () => {
     expect(valueOf(FixtureCapabilityType.Iris)).toBe(0);
     expect(checkbox().checked).toBe(true);
 
+    // off, the step keeps the position, but doesn't play it
+    component.setValue(0.4);
     component.changeActive(false);
     await update();
-    expect(presetService.getCapabilityValue(step, FixtureCapabilityType.Iris)).toBeUndefined();
-    expect(previewLive).toHaveBeenCalledTimes(2);
+    expect(checkbox().checked).toBe(false);
+    expect(presetService.getCapabilityValue(step, FixtureCapabilityType.Iris).deactivated).toBe(true);
+    expect(previewLive).toHaveBeenCalledTimes(3);
+
+    // on again as it was
+    component.changeActive(true);
+    await update();
+    expect(checkbox().checked).toBe(true);
+    expect(valueOf(FixtureCapabilityType.Iris)).toBe(0.4);
   });
 
   it('takes a position typed in percent', async () => {
@@ -136,8 +146,12 @@ describe('FixtureCapabilityPositionComponent', () => {
     expect(valueOf(FixtureCapabilityType.ShutterStrobe)).toBe(0.7);
     expect(valueOf(FixtureCapabilityType.StrobeSpeed)).toBe(0.7);
 
+    // off with its speed, on again with it
     component.changeActive(false);
-    expect(step.fixtureCapabilityValues).toEqual([]);
+    expect(step.fixtureCapabilityValues.every((value) => value.deactivated)).toBe(true);
+    component.changeActive(true);
+    expect(step.fixtureCapabilityValues.some((value) => value.deactivated)).toBe(false);
+    expect(valueOf(FixtureCapabilityType.StrobeSpeed)).toBe(0.7);
   });
 
   it('puts the prism in and takes it out', async () => {
@@ -170,8 +184,12 @@ describe('FixtureCapabilityPositionComponent', () => {
     expect(valueOf(FixtureCapabilityType.ColorIntensity, FixtureCapabilityColor.Amber)).toBe(1);
 
     component.changeActive(false);
-    expect(valueOf(FixtureCapabilityType.ColorIntensity, FixtureCapabilityColor.Amber)).toBeUndefined();
-    expect(valueOf(FixtureCapabilityType.ColorIntensity, FixtureCapabilityColor.Red)).toBe(0.5);
+    expect(presetService.getCapabilityValue(step, FixtureCapabilityType.ColorIntensity, FixtureCapabilityColor.Amber).deactivated).toBe(
+      true
+    );
+    expect(
+      presetService.getCapabilityValue(step, FixtureCapabilityType.ColorIntensity, FixtureCapabilityColor.Red).deactivated
+    ).toBeUndefined();
   });
 
   it('gives each card a checkbox of its own', async () => {
@@ -227,6 +245,47 @@ describe('FixtureCapabilityPositionComponent', () => {
     expect(component.getValue()).toBe(0);
 
     component.changeActive(false);
-    expect(step.fixtureCapabilityValues.map((value) => value.blade)).toEqual(['Top']);
+    expect(step.fixtureCapabilityValues.map((value) => [value.blade, value.deactivated])).toEqual([
+      ['Top', undefined],
+      ['Left', true],
+    ]);
+  });
+
+  it('flashes the strobe in an effect, keeping it at another speed', async () => {
+    await render(FixtureCapabilityType.ShutterStrobe);
+
+    const effect = element.querySelector('select[name="strobeEffect"]') as HTMLSelectElement;
+    expect(effect.value).toBe('Strobe');
+    expect(Array.from(effect.options).map((option) => option.value)).toContain('Lightning');
+
+    // switched on in the middle of its speed, in the effect picked
+    effect.value = 'Pulse';
+    effect.dispatchEvent(new Event('change'));
+    await update();
+    expect(presetService.getCapabilityValue(step, FixtureCapabilityType.ShutterStrobe).shutterEffect).toBe('Pulse');
+    expect(valueOf(FixtureCapabilityType.ShutterStrobe)).toBe(0.5);
+    expect(valueOf(FixtureCapabilityType.StrobeSpeed)).toBe(0.5);
+
+    // faster, still pulsing
+    type('80');
+    await update();
+    expect(valueOf(FixtureCapabilityType.ShutterStrobe)).toBe(0.8);
+    expect(component.getStrobeEffect()).toBe('Pulse');
+
+    // a plain strobe again says no effect
+    component.setStrobeEffect('Strobe');
+    expect(presetService.getCapabilityValue(step, FixtureCapabilityType.ShutterStrobe).shutterEffect).toBeUndefined();
+    expect(previewLive).toHaveBeenCalled();
+
+    // picking an effect switches the strobe on, with its speed
+    component.changeActive(false);
+    component.setStrobeEffect('Pulse');
+    expect(step.fixtureCapabilityValues.some((value) => value.deactivated)).toBe(false);
+  });
+
+  it('offers no effect on anything but the strobe', async () => {
+    await render(FixtureCapabilityType.Zoom);
+
+    expect(element.querySelector('select[name="strobeEffect"]')).toBeNull();
   });
 });

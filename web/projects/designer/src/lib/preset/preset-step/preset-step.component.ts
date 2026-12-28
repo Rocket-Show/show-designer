@@ -59,13 +59,18 @@ export class PresetStepComponent implements OnInit, OnDestroy {
   }
 
   // a step only shows its number, so its times are read on the way past it
-  stepDescription(step: PresetStep, index: number): string {
+  stepDescription(step: PresetStep): string {
     const preset = this.presetService.selectedPreset;
     const millis = this.translateService.instant('designer.misc.ms');
-    const started = this.translateService.instant('designer.preset.step-start') + ': ' + step.startMillis + ' ' + millis;
+    let started = this.translateService.instant('designer.preset.step-start') + ': ' + step.startMillis + ' ' + millis;
 
-    if (index === 0 && !preset.stepsLoop) {
-      // the first step has nothing to travel from unless the sequence starts over
+    if (step.ownStart) {
+      // it stays where it is when the speed of the sequence changes
+      started += ' (' + this.translateService.instant('designer.preset.step-start-own') + ')';
+    }
+
+    if (this.presetStepService.opensSequence(preset, step)) {
+      // the step the sequence opens with has nothing to travel from unless the sequence starts over
       return started;
     }
 

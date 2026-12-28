@@ -109,7 +109,7 @@ describe('PresetSettingsComponent', () => {
   it('shows the preset as it is', () => {
     expect(element.querySelector('.modal-title').textContent.trim()).toBe('Red');
     expect(nameInput().value).toBe('Red');
-    expect(timeInputs().map((input) => input.value)).toEqual(['1000', '', '200', '0']);
+    expect(timeInputs().map((input) => input.value)).toEqual(['1', '', '0.2', '0']);
     expect(curveSelects().map((curveSelect) => curveSelect.value)).toEqual(['linear', 'linear']);
   });
 
@@ -144,8 +144,8 @@ describe('PresetSettingsComponent', () => {
   });
 
   it('plays the preset over the times typed in, or over the whole scene while they are empty', () => {
-    type(timeInputs()[0], '500');
-    type(timeInputs()[1], '4000');
+    type(timeInputs()[0], '0.5');
+    type(timeInputs()[1], '4');
     ok();
 
     expect(preset.startMillis).toBe(500);
@@ -174,8 +174,8 @@ describe('PresetSettingsComponent', () => {
   });
 
   it('fades the preset in and out over the times and the curves picked', () => {
-    type(timeInputs()[2], '300');
-    type(timeInputs()[3], '700');
+    type(timeInputs()[2], '0.3');
+    type(timeInputs()[3], '0,7');
     select(curveSelects()[0], 'ease-in');
     select(curveSelects()[1], 'snap');
     (element.querySelector('#fadeInPre') as HTMLInputElement).click();
@@ -202,7 +202,7 @@ describe('PresetSettingsComponent', () => {
 
   it('changes nothing when it is cancelled', () => {
     type(nameInput(), 'Deep red');
-    type(timeInputs()[2], '300');
+    type(timeInputs()[2], '0.3');
 
     (element.querySelector('.modal-footer a') as HTMLElement).click();
 
@@ -210,5 +210,32 @@ describe('PresetSettingsComponent', () => {
     expect(preset.fadeInMillis).toBe(200);
     expect(presetsChanged).not.toHaveBeenCalled();
     expect(modalRef.hide).toHaveBeenCalled();
+  });
+
+  it('sets the order everything fanned out over the fixtures follows', async () => {
+    await fixture.whenStable();
+    const order = element.querySelector('select#fanOrder') as HTMLSelectElement;
+    expect(order.value).toBe('preset');
+    expect(Array.from(order.options).map((option) => option.value)).toEqual(['preset', 'left-right', 'front-back', 'bottom-top']);
+
+    order.value = 'left-right';
+    order.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // nothing changes until the dialog is confirmed
+    expect(preset.fanOrder).toBe('preset');
+    fixture.componentInstance.ok();
+    expect(preset.fanOrder).toBe('left-right');
+  });
+
+  it('sets the pattern of the chases and the fans, whole numbers from their least on', async () => {
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.patternGroupSize = '2';
+    component.patternWings = 'x';
+    component.patternEvery = '2.6';
+    component.ok();
+
+    expect([preset.patternGroupSize, preset.patternWings, preset.patternEvery]).toEqual([2, 1, 3]);
   });
 });

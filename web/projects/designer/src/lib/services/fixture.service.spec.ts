@@ -266,6 +266,34 @@ describe('FixtureService pixels and pixel groups', () => {
     });
   }
 
+  it('places a pixel, a pixel group and the rest of a bar in it, and finds the pixels each lights', () => {
+    const fourPixels = bar();
+    const allPixels = service.getAllPixelKeys(fourPixels);
+    const part = (key: string): CachedFixture => {
+      const cachedFixture = new CachedFixture();
+      cachedFixture.profile = fourPixels;
+      cachedFixture.pixel =
+        key === undefined ? undefined : allPixels.find((pixel) => pixel.key === key) || Object.assign(new CachedFixturePixel(), { key });
+      return cachedFixture;
+    };
+
+    // a pixel in its column, a group in the middle of its pixels, the rest as the one pixel of the fixture
+    const third = service.getPixelPlace(part('3'));
+    expect([third.column, third.row, third.columns, third.rows]).toEqual([2, 0, 4, 1]);
+    expect(service.getPixelPlace(part('Left half')).x).toBe(0.25);
+    expect(service.getPixelPlace(part('Right half')).x).toBe(0.75);
+    const rest = service.getPixelPlace(part(undefined));
+    expect([rest.column, rest.columns]).toEqual([0, 1]);
+
+    expect(service.getPixelsOfPart(part('Right half'), allPixels).map((pixel) => pixel.key)).toEqual(['3', '4']);
+    expect(service.getPixelsOfPart(part('2'), allPixels).map((pixel) => pixel.key)).toEqual(['2']);
+    expect(service.getPixelsOfPart(part(undefined), allPixels)).toEqual([]);
+
+    // a place is worked out once a part
+    const cached = part('3');
+    expect(service.getPixelPlace(cached)).toBe(service.getPixelPlace(cached));
+  });
+
   it('counts the channels of the pixel groups', () => {
     const groupBar = bar();
 
@@ -312,6 +340,127 @@ describe('FixtureService pixels and pixel groups', () => {
 
 // What a preset of a brightness and a wheel slot drives the channels of a fixture to. These mirror
 // FixtureLibraryTest and DesignerDmxTest in Rocket Show (with real profiles of the library).
+// The dimmers of a fixture lighting in colors only start at full where its profile does not say where they start, the
+// others stay off (see Project.colorDimmersAtFull)
+describe('FixtureService dimmers of the fixtures lighting in colors', () => {
+  let service: FixtureService;
+  let project: Project;
+
+  const colors = {
+    Red: { capability: { type: 'ColorIntensity', color: 'Red' } },
+    Green: { capability: { type: 'ColorIntensity', color: 'Green' } },
+    Blue: { capability: { type: 'ColorIntensity', color: 'Blue' } },
+  };
+
+  function profile(uuid: string, availableChannels: any, channels: any[], extra: any = {}) {
+    return { uuid, name: uuid, availableChannels, modes: [{ name: 'Mode', shortName: 'mode', channels }], ...extra };
+  }
+
+  beforeEach(() => {
+    project = new Project({
+      fixtureProfiles: [
+        profile('par', { Dimmer: { capability: { type: 'Intensity' } }, ...colors }, ['Dimmer', 'Red', 'Green', 'Blue']),
+        // a dimmer sharing its channel with a strobe, above it
+        profile(
+          'strobe-par',
+          {
+            'Dimmer/Strobe': {
+              capabilities: [
+                { dmxRange: [0, 127], type: 'Intensity' },
+                { dmxRange: [128, 255], type: 'ShutterStrobe', shutterEffect: 'Strobe' },
+              ],
+            },
+            ...colors,
+          },
+          ['Dimmer/Strobe', 'Red', 'Green', 'Blue']
+        ),
+        // a dimmer running from bright to off, and one starting where its profile says
+        profile('inverted', { Dimmer: { capability: { type: 'Intensity', brightnessStart: 'bright', brightnessEnd: 'off' } }, ...colors }, [
+          'Dimmer',
+          'Red',
+          'Green',
+          'Blue',
+        ]),
+        profile('starting', { Dimmer: { defaultValue: '20%', capability: { type: 'Intensity' } }, ...colors }, [
+          'Dimmer',
+          'Red',
+          'Green',
+          'Blue',
+        ]),
+        // a master dimmer among the general channels, the colors with the pixels
+        profile(
+          'bar',
+          { Dimmer: { capability: { type: 'Intensity' } } },
+          [
+            'Dimmer',
+            { insert: 'matrixChannels', repeatFor: 'eachPixelXYZ', channelOrder: 'perPixel', templateChannels: ['Red $pixelKey'] },
+          ],
+          {
+            matrix: { pixelCount: [2, 1, 1] },
+            templateChannels: { 'Red $pixelKey': { capability: { type: 'ColorIntensity', color: 'Red' } } },
+          }
+        ),
+        // white through the open slot of its color wheel, whatever its colors
+        profile(
+          'wheel',
+          {
+            Dimmer: { capability: { type: 'Intensity' } },
+            ...colors,
+            'Color Wheel': {
+              capabilities: [
+                { dmxRange: [0, 127], type: 'WheelSlot', slotNumber: 1 },
+                { dmxRange: [128, 255], type: 'WheelSlot', slotNumber: 2 },
+              ],
+            },
+          },
+          ['Dimmer', 'Red', 'Green', 'Blue', 'Color Wheel'],
+          { wheels: { 'Color Wheel': { slots: [{ type: 'Open' }, { type: 'Color', colors: ['#ff0000'] }] } } }
+        ),
+        profile(
+          'filters',
+          {
+            Dimmer: { capability: { type: 'Intensity' } },
+            Cyan: { capability: { type: 'ColorIntensity', color: 'Cyan' } },
+            Magenta: { capability: { type: 'ColorIntensity', color: 'Magenta' } },
+            Yellow: { capability: { type: 'ColorIntensity', color: 'Yellow' } },
+          },
+          ['Dimmer', 'Cyan', 'Magenta', 'Yellow']
+        ),
+        profile('dimmer', { Dimmer: { capability: { type: 'Intensity' } } }, ['Dimmer']),
+      ],
+      fixtures: ['par', 'strobe-par', 'inverted', 'starting', 'bar', 'wheel', 'filters', 'dimmer'].map((uuid) => ({
+        uuid,
+        profileUuid: uuid,
+        modeShortName: 'mode',
+      })),
+    });
+    const projectService: any = { project };
+    service = new FixtureService(undefined, projectService, undefined, undefined, undefined, new FixturePixelGroupResolveService());
+  });
+
+  // the value the dimmer of a fixture starts at (of its general channels, for a fixture with pixels)
+  function dimmerDefault(uuid: string): number {
+    service.updateCachedFixtures();
+    const cachedFixture = service.cachedFixtures.find((candidate) => candidate.fixture.uuid === uuid && !candidate.pixel);
+
+    return cachedFixture.channels.find((channel) => channel.name.startsWith('Dimmer')).defaultValue;
+  }
+
+  it('starts the dimmers of the fixtures lighting in colors only at full, off a strobe sharing the channel', () => {
+    expect(['par', 'strobe-par', 'inverted', 'bar'].map(dimmerDefault)).toEqual([255, 127, 0, 255]);
+  });
+
+  it('keeps the dimmers where the profile starts them, and of the fixtures lighting white without colors', () => {
+    expect(['starting', 'wheel', 'filters', 'dimmer'].map(dimmerDefault)).toEqual([51, undefined, undefined, undefined]);
+  });
+
+  it('keeps all dimmers off in a project keeping them so', () => {
+    project.colorDimmersAtFull = false;
+
+    expect(['par', 'strobe-par', 'bar'].map(dimmerDefault)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
 describe('FixtureService brightness and wheel slots', () => {
   let service: FixtureService;
   let presetService: PresetService;
@@ -405,6 +554,12 @@ describe('FixtureService brightness and wheel slots', () => {
     // and the preview shows it like this
     expect(service.getBrightnessOfValue(lightOutput, lightOutput.capabilities[0], 0)).toBe(1);
     expect(service.getBrightnessOfValue(lightOutput, lightOutput.capabilities[0], 255)).toBe(0);
+  });
+
+  it('reads a brightness it can not make out as running from off to bright', () => {
+    const unreadable = new FixtureCapability({ type: 'Intensity', brightnessStart: 'dim%', brightnessEnd: 'manylm' });
+
+    expect(service.getBrightnessRange(unreadable, 1000)).toEqual([0, 1]);
   });
 
   it('shows the brightness of a value in the preview', () => {
@@ -514,28 +669,70 @@ describe('FixtureService with the fixture library and the pool', () => {
     expect(service.getCachedFixtureByUuid('b', undefined)).toBeUndefined();
   });
 
-  it('lists the profiles of the library to search them', () => {
+  it('lists the profiles of the library to search them, with what the library knows about their versions', () => {
     let profiles: FixtureProfile[];
 
     service.getSearchProfiles().subscribe((result) => (profiles = result));
-    http.expectOne('fixtures').flush([{ uuid: 'one', name: 'One' }, { uuid: 'two' }]);
+    http.expectOne('fixtures').flush([{ uuid: 'one~1', name: 'One', origin: 'ai', state: 'open', usage: 3, versions: 2 }, { uuid: 'two' }]);
 
-    expect(profiles.map((profile) => profile instanceof FixtureProfile && profile.uuid)).toEqual(['one', 'two']);
+    expect(profiles.map((profile) => profile instanceof FixtureProfile && profile.uuid)).toEqual(['one~1', 'two']);
+    expect(profiles[0].origin).toBe('ai');
+    expect(profiles[0].usage).toBe(3);
+    expect(profiles[0].versions).toBe(2);
   });
 
   it('loads a profile of the library once, with its metadata', () => {
-    let done = false;
+    let loaded: FixtureProfile;
 
-    service.loadProfileByUuid('par').subscribe(() => (done = true));
-    expect(done).toBe(true);
+    service.loadProfileByUuid('par').subscribe((profile) => (loaded = profile));
+    expect(loaded).toBe(service.getProfileByUuid('par'));
 
-    service.loadProfileByUuid('stairville/mh-100').subscribe();
-    http.expectOne('fixtures?uuid=stairville/mh-100').flush([{ uuid: 'stairville/mh-100', manufacturerShortName: 'stairville' }]);
-    http.expectOne('fixture?uuid=stairville/mh-100').flush({ name: 'MH-100', modes: [{ name: 'Basic', channels: [] }] });
+    service.loadProfileByUuid('stairville/mh-100~12').subscribe((profile) => (loaded = profile));
+    http
+      .expectOne('fixtures?uuid=stairville/mh-100~12')
+      .flush([{ uuid: 'stairville/mh-100~12', manufacturerShortName: 'stairville', origin: 'ofl', currentOfl: true }]);
+    http.expectOne('fixture?uuid=stairville/mh-100~12').flush({ name: 'MH-100', modes: [{ name: 'Basic', channels: [] }] });
 
-    const loaded = service.getProfileByUuid('stairville/mh-100');
+    expect(loaded).toBe(service.getProfileByUuid('stairville/mh-100~12'));
     expect(loaded.name).toBe('MH-100');
     expect(loaded.manufacturerShortName).toBe('stairville');
+    expect(loaded.origin).toBe('ofl');
+    expect(loaded.currentOfl).toBe(true);
+  });
+
+  it('keeps the version the library answers a plain uuid with, once', () => {
+    const loaded: FixtureProfile[] = [];
+
+    for (let i = 0; i < 2; i++) {
+      service.loadProfileByUuid('stairville/mh-100').subscribe((profile) => loaded.push(profile));
+      http.expectOne('fixtures?uuid=stairville/mh-100').flush([{ uuid: 'stairville/mh-100~12' }]);
+      http.expectOne('fixture?uuid=stairville/mh-100').flush({ name: 'MH-100', modes: [] });
+    }
+
+    expect(loaded[0].uuid).toBe('stairville/mh-100~12');
+    expect(loaded[1]).toBe(loaded[0]);
+    expect(project.fixtureProfiles.filter((profile) => profile.name === 'MH-100').length).toBe(1);
+  });
+
+  it('keeps the uuid asked for where the library tells nothing about the profile', () => {
+    let loaded: FixtureProfile;
+
+    service.loadProfileByUuid('acme/old').subscribe((profile) => (loaded = profile));
+    http.expectOne('fixtures?uuid=acme/old').flush([]);
+    http.expectOne('fixture?uuid=acme/old').flush({ name: 'Old', modes: [] });
+
+    expect(loaded.uuid).toBe('acme/old');
+  });
+
+  it("fails where the library doesn't have the profile, e.g. a version newer than the library of a device", () => {
+    let failed: any;
+
+    service.loadProfileByUuid('acme/new~4').subscribe({ error: (error) => (failed = error) });
+    http.expectOne('fixtures?uuid=acme/new~4').flush([]);
+    http.expectOne('fixture?uuid=acme/new~4').flush(null);
+
+    expect(failed).toBeDefined();
+    expect(service.getProfileByUuid('acme/new~4')).toBeUndefined();
   });
 
   it('writes a color as hex, also one which is no whole step out of 255', () => {
@@ -640,6 +837,15 @@ describe('FixtureService with the fixture library and the pool', () => {
     // the first mode, named by its short name or its name
     expect(service.addFixture(service.getProfileByUuid('par'), pool).modeShortName).toBe('3ch');
     expect(service.addFixture(service.getProfileByUuid('head'), []).modeShortName).toBe('Basic');
+  });
+
+  it('adds a fixture in the mode asked for, with the channels of it, if its profile has it', () => {
+    const pool = [fixture('head', 'Basic', 0)];
+
+    const added = service.addFixture(service.getProfileByUuid('head'), pool, undefined, 'Full');
+    expect(added.modeShortName).toBe('Full');
+    expect(service.addFixture(service.getProfileByUuid('par'), pool, undefined, '3ch').dmxFirstChannel).toBe(7);
+    expect(service.addFixture(service.getProfileByUuid('head'), pool, undefined, '9ch').modeShortName).toBe('Basic');
   });
 
   it('takes the channels of another pool, the fixtures of the universe', () => {
