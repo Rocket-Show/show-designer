@@ -35,6 +35,7 @@ import { FixtureCapabilityGoboWheelComponent } from './fixture/fixture-capabilit
 import { FixtureCapabilityComponent } from './fixture/fixture-capability/fixture-capability.component';
 import { FixtureChannelComponent } from './fixture/fixture-channel/fixture-channel.component';
 import { FixtureSettingsPositionComponent } from './fixture/fixture-settings/fixture-settings-position/fixture-settings-position.component';
+import { StageDimensionComponent } from './fixture/fixture-settings/fixture-settings-stage/stage-dimension.component';
 import { FixtureSettingsStageComponent } from './fixture/fixture-settings/fixture-settings-stage/fixture-settings-stage.component';
 import { FixtureSettingsComponent } from './fixture/fixture-settings/fixture-settings.component';
 import { FixtureComponent } from './fixture/fixture.component';
@@ -128,6 +129,7 @@ import { keepSliderValues } from './slider-value';
     ProjectShareComponent,
     ErrorDialogComponent,
     FixtureSettingsStageComponent,
+    StageDimensionComponent,
     IntroComponent,
     PresetSettingsComponent,
     PresetStepComponent,

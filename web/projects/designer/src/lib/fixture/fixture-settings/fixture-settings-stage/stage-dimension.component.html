@@ -1,0 +1,27 @@
+<div class="d-flex">
+  <div class="my-auto" style="width: 120px">{{ label }}</div>
+  <div class="my-auto">
+    <mv-slider
+      style="width: 140px"
+      [tooltip]="'hide'"
+      [value]="value"
+      [min]="min"
+      [max]="max"
+      [step]="5"
+      (change)="valueChange.emit($event.newValue)"
+    ></mv-slider>
+  </div>
+  <div class="my-auto">
+    <input
+      #dimension
+      type="number"
+      class="slider-input"
+      [attr.aria-label]="label + ' (cm)'"
+      [min]="min"
+      [max]="max"
+      [value]="value"
+      (change)="commit(dimension)"
+    />
+  </div>
+  <div class="my-auto ml-1 text-muted">cm</div>
+</div>

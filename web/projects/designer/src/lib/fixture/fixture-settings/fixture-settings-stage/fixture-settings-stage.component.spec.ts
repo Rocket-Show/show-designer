@@ -11,6 +11,7 @@ import { ToastrModule } from 'ngx-toastr';
 import { Project } from '../../../models/project';
 import { PreviewService } from '../../../services/preview.service';
 import { ProjectService } from '../../../services/project.service';
+import { StageDimensionComponent } from './stage-dimension.component';
 import { FixtureSettingsStageComponent } from './fixture-settings-stage.component';
 
 // The size of the stage the preview shows the fixtures on, set with a slider per measure.
@@ -22,7 +23,7 @@ describe('FixtureSettingsStageComponent', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      declarations: [FixtureSettingsStageComponent],
+      declarations: [FixtureSettingsStageComponent, StageDimensionComponent],
       imports: [FormsModule, NgxBootstrapSliderModule, TranslateModule.forRoot(), ToastrModule.forRoot()],
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
@@ -51,7 +52,7 @@ describe('FixtureSettingsStageComponent', () => {
   const sliders = (): any[] =>
     fixture.debugElement.queryAll(By.directive(SliderComponent)).map((slider) => slider.componentInstance.slider);
   const values = (): string[] =>
-    Array.from(fixture.nativeElement.querySelectorAll('input.slider-input-readonly')).map((input: HTMLInputElement) => input.value);
+    Array.from(fixture.nativeElement.querySelectorAll('input.slider-input')).map((input: HTMLInputElement) => input.value);
 
   it('shows the size of the stage', () => {
     expect(values()).toEqual(['800', '400', '500', '40', '20', '30']);
@@ -76,5 +77,44 @@ describe('FixtureSettingsStageComponent', () => {
     expect(values()).toEqual(['1000', '500', '700', '50', '25', '35']);
     expect(updateStage).toHaveBeenCalledTimes(6);
     expect(updates).toBe(6);
+  });
+
+  function enter(index: number, value: string) {
+    const input: HTMLInputElement = fixture.nativeElement.querySelectorAll('input.slider-input')[index];
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  it('accepts numeric dimensions at the limits and keeps the sliders in sync', () => {
+    const measures = [100, 2000, 735, 1, 1000, 200];
+    measures.forEach((value, index) => enter(index, String(value)));
+
+    expect([
+      project.stageWidthCm,
+      project.stageHeightCm,
+      project.stageDepthCm,
+      project.stageFloorHeightCm,
+      project.stageCeilingHeightCm,
+      project.stagePillarWidthCm,
+    ]).toEqual(measures);
+    expect(sliders().map((slider) => slider.getValue())).toEqual(measures);
+    expect(updateStage).toHaveBeenCalledTimes(6);
+    expect(updates).toBe(6);
+  });
+
+  it('restores invalid edits without rebuilding the preview', () => {
+    const initial = values();
+    for (const value of ['', 'abc', '99', '2001', '800.5', '800']) {
+      enter(0, value);
+    }
+    enter(3, '0');
+    enter(4, '1001');
+    enter(5, '201');
+
+    expect(values()).toEqual(initial);
+    expect(project.stageWidthCm).toBe(800);
+    expect(updateStage).not.toHaveBeenCalled();
+    expect(updates).toBe(0);
   });
 });
