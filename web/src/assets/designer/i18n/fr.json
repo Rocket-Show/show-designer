@@ -94,6 +94,7 @@
         "password-mismatch": "Les mots de passe ne correspondent pas.",
         "wrong-credentials": "L'adresse e-mail ou le mot de passe est incorrect. Si vous avez oublié votre mot de passe, définissez-en un nouveau avec le lien ci-dessus.",
         "email-exists": "Un compte existe déjà avec cette adresse e-mail. Connectez-vous, ou définissez un nouveau mot de passe si vous l'avez oublié.",
+        "register-limit-reached": "Trop de comptes ont été créés depuis votre connexion Internet au cours de la dernière heure. Veuillez réessayer plus tard.",
         "reset-invalid": "Ce lien ne fonctionne plus : il a déjà été utilisé ou date de plus de 2 heures.",
         "reset-limit-reached": "Nous vous avons déjà envoyé 3 liens au cours de la dernière heure. Veuillez vérifier votre boîte de réception et votre dossier de spam, ou réessayer plus tard.",
         "mail-unavailable": "Il n'est pas possible de définir un nouveau mot de passe par e-mail ici. Veuillez contacter notre assistance via le menu Aide.",

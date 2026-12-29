@@ -94,6 +94,7 @@
         "password-mismatch": "Las contraseñas no coinciden.",
         "wrong-credentials": "La dirección de correo electrónico o la contraseña son incorrectas. Si olvidaste tu contraseña, establece una nueva con el enlace de arriba.",
         "email-exists": "Ya existe una cuenta con esta dirección de correo electrónico. Inicia sesión, o establece una nueva contraseña si la olvidaste.",
+        "register-limit-reached": "En la última hora se han creado demasiadas cuentas desde tu conexión a Internet. Inténtalo más tarde.",
         "reset-invalid": "Este enlace ya no funciona: ya se usó o tiene más de 2 horas.",
         "reset-limit-reached": "Ya te enviamos 3 enlaces en la última hora. Revisa tu bandeja de entrada y tu carpeta de spam, o inténtalo más tarde.",
         "mail-unavailable": "Aquí no se puede establecer una nueva contraseña por correo. Por favor contacta a nuestro soporte en el menú Ayuda.",

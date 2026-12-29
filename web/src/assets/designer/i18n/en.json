@@ -94,6 +94,7 @@
         "password-mismatch": "The passwords do not match.",
         "wrong-credentials": "The email address or the password is wrong. If you forgot your password, set a new one with the link above.",
         "email-exists": "There is an account with this email address already. Log in, or set a new password if you forgot it.",
+        "register-limit-reached": "Too many accounts were registered from your internet connection in the last hour. Please try again later.",
         "reset-invalid": "This link doesn't work anymore: it was used already, or it is older than 2 hours.",
         "reset-limit-reached": "We sent you 3 links in the last hour already. Please check your mailbox and your spam folder, or try again later.",
         "mail-unavailable": "A new password can't be set by mail here. Please reach out to our support under the menu help.",

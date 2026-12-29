@@ -94,6 +94,7 @@
         "password-mismatch": "As palavras-passe não coincidem.",
         "wrong-credentials": "O endereço de email ou a palavra-passe estão incorretos. Se se esqueceu da palavra-passe, defina uma nova com o link acima.",
         "email-exists": "Já existe uma conta com este endereço de email. Inicie sessão, ou defina uma nova palavra-passe se se esqueceu dela.",
+        "register-limit-reached": "Foram criadas demasiadas contas a partir da sua ligação à Internet na última hora. Tente novamente mais tarde.",
         "reset-invalid": "Este link já não funciona: já foi usado ou tem mais de 2 horas.",
         "reset-limit-reached": "Já lhe enviámos 3 links na última hora. Verifique a sua caixa de correio e a pasta de spam, ou tente novamente mais tarde.",
         "mail-unavailable": "Aqui não é possível definir uma nova palavra-passe por email. Por favor contacte o nosso suporte através do menu Ajuda.",
