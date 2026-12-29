@@ -94,6 +94,7 @@
         "password-mismatch": "Le password non corrispondono.",
         "wrong-credentials": "L'indirizzo email o la password non sono corretti. Se hai dimenticato la password, impostane una nuova con il link qui sopra.",
         "email-exists": "Esiste già un account con questo indirizzo email. Accedi, oppure imposta una nuova password se l'hai dimenticata.",
+        "register-limit-reached": "Nell'ultima ora sono stati creati troppi account dalla tua connessione Internet. Riprova più tardi.",
         "reset-invalid": "Questo link non funziona più: è già stato usato o ha più di 2 ore.",
         "reset-limit-reached": "Ti abbiamo già inviato 3 link nell'ultima ora. Controlla la tua casella di posta e la cartella spam, oppure riprova più tardi.",
         "mail-unavailable": "Qui non è possibile impostare una nuova password via email. Per favore contatta il nostro supporto nel menu Aiuto.",
